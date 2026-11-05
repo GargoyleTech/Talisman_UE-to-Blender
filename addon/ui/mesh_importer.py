@@ -4,15 +4,15 @@ from ..language import strings
 
 
 SKELETAL_OPTION_LABELS = {
-    "import_kdi": "Also import KDI",
-    "preserve_ue_axis_order": "Keep original UE axis ordering",
-    "connect_bones": "Connect bones to parent",
-    "import_mesh_referenced_bones_only": "Only import bones used by this SkeletalMesh",
-    "create_variant_bone_collections": "Create variant bone collections",
-    "attachment_sockets": "Attachment Sockets",
-    "setup_naive_ik": "Create limb IK controls",
-    "create_limbal_bone": "Create C_Limbal eye controller",
-    "generate_mouth_controls": "Generate Mouth Controls",
+    "import_kdi": strings.LABEL_ALSO_IMPORT_KDI,
+    "preserve_ue_axis_order": strings.LABEL_KEEP_ORIGINAL_UE_AXIS_ORDERING,
+    "connect_bones": strings.LABEL_CONNECT_BONES_TO_PARENT,
+    "import_mesh_referenced_bones_only": strings.LABEL_ONLY_IMPORT_BONES_USED_BY_THIS_SKELETALMESH,
+    "create_variant_bone_collections": strings.LABEL_CREATE_VARIANT_BONE_COLLECTIONS,
+    "attachment_sockets": strings.LABEL_ATTACHMENT_SOCKETS,
+    "setup_naive_ik": strings.LABEL_CREATE_LIMB_IK_CONTROLS,
+    "create_limbal_bone": strings.LABEL_CREATE_C_LIMBAL_EYE_CONTROLLER,
+    "generate_mouth_controls": strings.LABEL_GENERATE_MOUTH_CONTROLS,
 }
 
 SKELETAL_OPTION_DESCRIPTIONS = {
@@ -47,7 +47,7 @@ GAME_SKELETAL_OPTIONS = (
 def draw_package_mesh_options(layout, operator, *, mesh_kind, game_label, game_options=()):
     """Keep ordinary Unreal controls above the applicable title-specific extras."""
     common = layout.box()
-    common.label(text="UE4 options")
+    common.label(text=strings.LABEL_UE4_OPTIONS)
     row = common.row(align=True)
     row.prop(operator, "scale_factor")
     row.prop(operator, "face_y_forward")
@@ -69,7 +69,7 @@ def draw_package_mesh_options(layout, operator, *, mesh_kind, game_label, game_o
         applicable = [name for name in GAME_SKELETAL_OPTIONS if name in game_options]
         if applicable:
             specific = layout.box()
-            specific.label(text=f"{game_label} options")
+            specific.label(text=strings.LABEL_OPTIONS.format(game_label=(game_label)))
             controls = specific.column(align=True)
             controls.enabled = operator.build_skeleton
             for name in applicable:
@@ -84,5 +84,5 @@ def draw_package_mesh_importer(layout, context, *, operator, browser_state, mesh
     package_browser.draw(layout, context, browser_state)
     draw_package_mesh_options(layout, operator, mesh_kind=mesh_kind,
                               game_label=game_label, game_options=supported_skeletal_options)
-    layout.label(text=f"{asset_count:,} {game_label} {mesh_kind.title()}Mesh assets indexed ({cache_source or 'memory'})")
+    layout.label(text=strings.LABEL_MESH_ASSETS_INDEXED_C74F1A85.format(asset_count=(asset_count), game_label=(game_label), value=strings.mesh_kind_label(mesh_kind), value_2=strings.index_source_label(cache_source or 'memory')))
     layout.label(text=material_summary)

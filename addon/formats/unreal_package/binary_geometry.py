@@ -1,5 +1,17 @@
 """Validate and load bounded, temporary bridge geometry streams as typed arrays."""
 
+if __package__:
+    from ...language import strings
+else:
+    import sys as _language_sys
+    from pathlib import Path as _LanguagePath
+    _language_root = str(_LanguagePath(__file__).resolve().parents[2])
+    _language_sys.path.insert(0, _language_root)
+    try:
+        from language import strings
+    finally:
+        _language_sys.path.remove(_language_root)
+
 from pathlib import Path
 
 import numpy as np
@@ -33,65 +45,67 @@ def load_binary_geometry(payload, output_root):
     if not manifest:
         return payload
     if manifest.get("version") != 1:
-        raise ValueError("Unsupported binary geometry format.")
+        raise ValueError(strings.MESSAGE_UNSUPPORTED_BINARY_GEOMETRY_FORMAT)
     root = Path(output_root).resolve()
     directory = Path(manifest["directory"]).resolve()
     if directory.parent != root:
-        raise ValueError("Geometry directory is outside this request's output folder.")
+        raise ValueError(strings.MESSAGE_GEOMETRY_DIRECTORY_IS_OUTSIDE_THIS_REQUEST_S_OUTPUT_FOLDER)
     vertices, triangles = int(payload["vertexCount"]), int(payload["triangleCount"])
     if vertices <= 0 or triangles <= 0 or max(vertices, triangles * 3) > 2**31 - 1:
-        raise ValueError("Geometry exceeds Blender's mesh index limits.")
+        raise ValueError(strings.MESSAGE_GEOMETRY_EXCEEDS_BLENDER_S_MESH_INDEX_LIMITS)
     allowed = {
         "positions": ("<f4", [vertices, 3]), "normals": ("<f4", [vertices, 3]),
         "tangents": ("<f4", [vertices, 4]), "colors": ("|u1", [vertices, 4]),
         "indices": ("<i4", [triangles * 3]),
+        "collisionMaterialIndices": ("<i4", [triangles]),
+        "collisionShapeIndices": ("<i4", [triangles]),
         **{f"uv{i}": ("<f4", [vertices, 2]) for i in range(8)},
     }
     streams = manifest.get("streams") or {}
     influence_count = int(payload.get("skinInfluenceCount", 0))
     if not 0 <= influence_count <= 2**31 - 1:
-        raise ValueError("Invalid skin influence count.")
+        raise ValueError(strings.MESSAGE_INVALID_SKIN_INFLUENCE_COUNT)
     allowed.update({
         "weightOffsets": ("<i4", [vertices + 1]),
         "weightPairs": ("<f4", [influence_count, 2]),
     })
     if not {"positions", "normals", "indices"} <= streams.keys():
-        raise ValueError("Geometry is missing required streams.")
+        raise ValueError(strings.MESSAGE_GEOMETRY_IS_MISSING_REQUIRED_STREAMS)
     loaded = {}
     for name, info in streams.items():
         if name not in allowed or (info.get("dtype"), info.get("shape")) != allowed[name]:
-            raise ValueError(f"Invalid geometry stream descriptor: {name}.")
+            raise ValueError(strings.MESSAGE_INVALID_GEOMETRY_STREAM_DESCRIPTOR.format(name=(name)))
         path = (directory / info["file"]).resolve()
         if path.parent != directory or path.suffix != ".bin":
-            raise ValueError("Invalid geometry stream path.")
+            raise ValueError(strings.MESSAGE_INVALID_GEOMETRY_STREAM_PATH)
         dtype, shape = allowed[name]
         count = int(np.prod(shape, dtype=np.int64))
         if path.stat().st_size != count * np.dtype(dtype).itemsize:
-            raise ValueError(f"Incomplete geometry stream: {name}.")
+            raise ValueError(strings.MESSAGE_INCOMPLETE_GEOMETRY_STREAM.format(name=(name)))
         values = np.fromfile(path, dtype=dtype, count=count).reshape(shape)
         if values.dtype.kind == "f" and not np.isfinite(values).all():
-            raise ValueError(f"Non-finite geometry stream: {name}.")
+            raise ValueError(strings.MESSAGE_NON_FINITE_GEOMETRY_STREAM.format(name=(name)))
         loaded[name] = values
     uv_names = [name for name in loaded if name.startswith("uv")]
     if set(uv_names) != {f"uv{i}" for i in range(len(uv_names))}:
-        raise ValueError("Geometry UV channels are not consecutive.")
+        raise ValueError(strings.MESSAGE_GEOMETRY_UV_CHANNELS_ARE_NOT_CONSECUTIVE)
     indices = loaded["indices"]
     if indices.min() < 0 or indices.max() >= vertices:
-        raise ValueError("Geometry contains out-of-range indices.")
+        raise ValueError(strings.MESSAGE_GEOMETRY_CONTAINS_OUT_OF_RANGE_INDICES)
     result = dict(payload)
     result.update({name: values for name, values in loaded.items()
                    if not name.startswith(("uv", "weight"))})
     result["uvChannels"] = [loaded[f"uv{i}"] for i in range(len(uv_names))]
     if {"weightOffsets", "weightPairs"} & loaded.keys():
         if not {"weightOffsets", "weightPairs"} <= loaded.keys():
-            raise ValueError("Incomplete skin-weight streams.")
+            raise ValueError(strings.MESSAGE_INCOMPLETE_SKIN_WEIGHT_STREAMS)
         offsets, pairs = loaded["weightOffsets"], loaded["weightPairs"]
         if offsets[0] != 0 or offsets[-1] != influence_count or np.any(offsets[1:] < offsets[:-1]):
-            raise ValueError("Invalid skin-weight offsets.")
+            raise ValueError(strings.MESSAGE_INVALID_SKIN_WEIGHT_OFFSETS)
         bones = len(payload.get("boneNames") or [])
         if (np.any(pairs[:, 0] < 0) or np.any(pairs[:, 0] >= bones)
                 or np.any(pairs[:, 0] != np.floor(pairs[:, 0])) or np.any(pairs[:, 1] <= 0)):
-            raise ValueError("Invalid skin influences.")
+            raise ValueError(strings.MESSAGE_INVALID_SKIN_INFLUENCES)
         result["weights"] = SkinWeights(offsets, pairs)
     if "lods" in result:
         result["lods"] = [load_binary_geometry(lod, output_root) for lod in result["lods"]]

@@ -105,7 +105,9 @@ assert view["ue_camera_aspect_ratio"] == 2
 assert cine.data.lens == 50 and cine.data.sensor_width == 36 and cine.data.sensor_height == 24
 assert cine.data.dof.use_dof and cine.data.dof.focus_distance == 2 and cine.data.dof.aperture_fstop == 4
 assert ortho.data.type == "ORTHO" and ortho.data.ortho_scale == 4
-assert sun.data.type == "SUN" and math.isclose(sun.data.energy, 2)
+# Current Blender versions store the exposure multiplier separately from Power.
+sun_energy = sun.data.energy * 2 ** getattr(sun.data, "exposure", 0)
+assert sun.data.type == "SUN" and math.isclose(sun_energy, 2)
 assert math.isclose(sun.data.angle, math.radians(1), rel_tol=1e-6) and not sun.data.use_shadow
 assert not sun.data.node_tree or not sun.data.node_tree.nodes.get("UE4 Light Attenuation")
 expected_forward = Vector((math.cos(math.radians(110)), -math.sin(math.radians(110)), 0))

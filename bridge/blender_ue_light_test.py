@@ -215,3 +215,33 @@ near(render() / reference, 1, 0.006)
 obj.hide_render = True
 near(render(), 0, 1e-6)
 print('UE_LIGHT_SOURCE_POWER_RENDER_OK', flush=True)
+
+# A normalized finite source already receives Cycles' emitter integration.
+# Its UE mask must not depend on the distance to the sampled emitter surface:
+# that distance collapses as a sphere's radius reaches the receiving surface.
+# Exercise native Radius edits on baked point/spot lights, both Soft Falloff
+# geometries, both radial modes, and receivers outside/on/inside the emitter.
+for kind in ('POINT', 'SPOT'):
+    obj = make(kind, Intensity=68300, IntensityUnits='Lumens',
+               AttenuationRadius=40, SourceRadius=10,
+               InnerConeAngle=88, OuterConeAngle=89)
+    obj.location.z = 0.1
+    obj.scale = (2, 0.5, 3)
+    obj.visible_camera = False
+    assert light_rig.bake_static_light_parameters([obj]) == 1
+    if hasattr(obj.data, 'normalize'):
+        assert obj.data.normalize
+    for soft in (False, True):
+        obj.data.use_soft_falloff = soft
+        for inverse in (False, True):
+            obj[L.UE_INVERSE_SQUARED_FALLOFF_PROP] = inverse
+            obj.update_tag()
+            expected = ((1 - 0.25 ** 4) ** 2 * 0.01 / 0.0101 if inverse
+                        else 0.01 * (1 - 0.25 ** 2) ** 8)
+            for radius in (0, 0.001, 0.01, 0.05, 0.09, 0.099, 0.1, 0.101, 0.11, 0.2, 0.5):
+                obj.data.shadow_soft_size = radius
+                measured = ratio(obj)
+                assert math.isclose(measured / expected, 1, rel_tol=0.004), (
+                    kind, soft, inverse, radius, measured, expected)
+    obj.hide_render = True
+print('UE_LIGHT_FINITE_RADIUS_RENDER_OK', flush=True)

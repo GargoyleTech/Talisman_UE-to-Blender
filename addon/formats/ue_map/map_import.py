@@ -1,5 +1,7 @@
 """Generic Unreal map actor conversion and Blender placement."""
 
+from ...language import strings
+
 import bpy
 import os
 import math
@@ -10,7 +12,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from mathutils import Vector, Euler, Matrix, Quaternion
 
-from . import cameras, decals, landscapes, lights, particles, splines, text_render, worlds, post_process
+from . import arrows, assemblies, billboards, cameras, collision, decals, height_fog, landscapes, lights, particles, scene_captures, skylights, spline_meshes, splines, text_render, worlds, post_process
 from .instance_geometry import foliage_transform_arrays
 import numpy as np
 
@@ -19,8 +21,8 @@ if TYPE_CHECKING:
 
 TextureIndexCache = dict[tuple[str, str], dict[str, str]]
 _SETPOS_MARKER = "_setpos_"
-_FOLIAGE_ROTATION_ATTRIBUTE = "sqex_foliage_rotation"
-_FOLIAGE_SCALE_ATTRIBUTE = "sqex_foliage_scale"
+_FOLIAGE_ROTATION_ATTRIBUTE = "ue_foliage_rotation"
+_FOLIAGE_SCALE_ATTRIBUTE = "ue_foliage_scale"
 _SKELETAL_COMPONENT_TYPES = {
     "EndSkeletalMeshComponent",
     "SkeletalMeshComponent",
@@ -29,6 +31,10 @@ _SKELETAL_COMPONENT_TYPES = {
     "TresSkeletalMeshComponent",
 }
 _SPLINE_COMPONENT_TYPES = {"SplineComponent", "SplineMeshComponent", "SQEX_SplineComponent", "EndSplineBrushComponent"}
+_INSTANCED_COMPONENT_TYPES = {
+    "FoliageInstancedStaticMeshComponent", "InstancedStaticMeshComponent",
+    "HierarchicalInstancedStaticMeshComponent",
+}
 
 # Blender spot lights emit along local -Z, while UE components use +X forward.
 _LIGHT_FWD_FIX = (
@@ -55,7 +61,7 @@ def configure_package_adapters(
 
 def _bind_package_skeletal_mesh_object(*args, **kwargs):
     if _package_skeletal_mesh_binder is None:
-        raise RuntimeError("No game adapter configured package SkeletalMesh binding.")
+        raise RuntimeError(strings.MESSAGE_NO_GAME_ADAPTER_CONFIGURED_PACKAGE_SKELETALMESH_BINDING)
     return _package_skeletal_mesh_binder(*args, **kwargs)
 
 
@@ -127,7 +133,7 @@ def ensure_map_import_root(
         root = bpy.data.objects.new(root_name, None)
         root.empty_display_type = "PLAIN_AXES"
         root.empty_display_size = display_size
-        root["sqex_map_import_root"] = True
+        root["ue_map_import_root"] = root["sqex_map_import_root"] = True
         parent_collection.objects.link(root)
         # Keep the organizing control out of the viewport by default without
         # changing any child object's own visibility.
@@ -160,7 +166,14 @@ def parent_map_objects_to_root(
             world_matrix = obj.matrix_world.copy()
             obj.parent = root
             obj.matrix_parent_inverse = root_inverse
-            obj.matrix_world = world_matrix
+            if obj.get("ue_spline_source"):
+                # The inverse cancels the map root's current pose. Keep the
+                # source's signed scale/own rotation channels: decomposing a
+                # mirrored matrix can turn Y=-1 into three negative scales
+                # and a 180-degree rotation, which the deformer also reads.
+                obj.location = world_matrix.translation
+            else:
+                obj.matrix_world = world_matrix
 
 
 def ensure_child_collection(
@@ -225,7 +238,7 @@ def unlink_collection_from_scene(collection: bpy.types.Collection) -> int:
             unlinked_count += 1
         except RuntimeError as exc:
             print(
-                f"[Rebirth Map Import]   Could not unlink collection "
+                f"[Unreal Map Import]   Could not unlink collection "
                 f"'{collection.name}' from '{parent.name}': {exc}"
             )
 
@@ -253,7 +266,7 @@ def collapse_outliner_collections() -> None:
                     if result == {"CANCELLED"}:
                         break
         except Exception as exc:
-            print(f"[Rebirth Map Import]   Could not collapse Outliner collections: {exc}")
+            print(f"[Unreal Map Import]   Could not collapse Outliner collections: {exc}")
 
 
 def rotation_from_relative(rot_dict: dict) -> Euler:
@@ -750,6 +763,8 @@ def register_component_object(
     """Register *obj* under the Unreal component-reference keys for *entry*."""
     if obj is None:
         return
+    props = entry.get("Properties") or {}
+    obj["ue_receives_decals"] = lights.bool_or_default(props.get("bReceivesDecals"), True)
     for key in _entry_component_reference_keys(entry):
         component_objects[key] = obj
 
@@ -954,7 +969,7 @@ def resolve_attach_parent_object(
     if report_missing:
         object_name = attach_parent.get("ObjectName", "<missing ObjectName>")
         print(
-            f"[Rebirth Map Import]   AttachParent for '{child_name}' could not be resolved: "
+            f"[Unreal Map Import]   AttachParent for '{child_name}' could not be resolved: "
             f"{object_name!r} (tried {len(lookup_keys)} key(s))."
         )
     return None
@@ -1133,21 +1148,21 @@ def import_massive_environment_umap(
     scale_factor: float = 0.01,
 ) -> tuple[int, int, set[str]]:
     if not game_root:
-        print("[Rebirth Map Import]   MassiveEnvironmentComponent found but Game Root is not set - skipping .umap import.")
+        print("[Unreal Map Import]   MassiveEnvironmentComponent found but Game Root is not set - skipping .umap import.")
         return 0, 1, set()
 
     umap_path = resolve_massive_environment_umap_path(entry, game_root)
     if not umap_path:
-        print("[Rebirth Map Import]   MassiveEnvironmentComponent path could not be resolved - skipping .umap import.")
+        print("[Unreal Map Import]   MassiveEnvironmentComponent path could not be resolved - skipping .umap import.")
         return 0, 1, set()
 
     umap_path = os.path.realpath(umap_path)
     if umap_path in imported_umap_paths:
-        print(f"[Rebirth Map Import]   MassiveEnvironment .umap already imported: {umap_path}")
+        print(f"[Unreal Map Import]   MassiveEnvironment .umap already imported: {umap_path}")
         return 0, 0, set()
 
     if not os.path.exists(umap_path):
-        print(f"[Rebirth Map Import]   MassiveEnvironment .umap not found: {umap_path}")
+        print(f"[Unreal Map Import]   MassiveEnvironment .umap not found: {umap_path}")
         imported_umap_paths.add(umap_path)
         return 0, 1, set()
 
@@ -1156,7 +1171,7 @@ def import_massive_environment_umap(
         imported_umap_paths.add(umap_path)
         return 0, 1, set()
 
-    print(f"[Rebirth Map Import]   Importing MassiveEnvironment .umap: {umap_path}")
+    print(f"[Unreal Map Import]   Importing MassiveEnvironment .umap: {umap_path}")
     imported_umap_paths.add(umap_path)
     try:
         processed, skipped, _unresolved_count = import_umap_paths(
@@ -1170,7 +1185,7 @@ def import_massive_environment_umap(
         )
         return processed, skipped, set()
     except Exception as exc:
-        print(f"[Rebirth Map Import]   MassiveEnvironment .umap import failed for {umap_path}: {exc}")
+        print(f"[Unreal Map Import]   MassiveEnvironment .umap import failed for {umap_path}: {exc}")
         return 0, 1, set()
 
 
@@ -1250,7 +1265,7 @@ def process_deferred_attach(
         attach_actor_name = _resolve_attach_parent_name(props)
         target_instance = bpy.data.objects.get(attach_actor_name) if attach_actor_name else None
     if target_instance is None:
-        print(f"[Rebirth Map Import]   AttachSocketName '{attach_socket}': parent not found for '{child_obj.name}'.")
+        print(f"[Unreal Map Import]   AttachSocketName '{attach_socket}': parent not found for '{child_obj.name}'.")
         return
 
     armature_obj = None
@@ -1306,10 +1321,10 @@ def _ensure_foliage_source_object(
     if source is not None and source.name in bpy.data.objects:
         return source
 
-    source_name = f"__SQEX_FoliageSource_{mesh.name}"
+    source_name = f"__UE_FoliageSource_{mesh.name}"
     source = bpy.data.objects.new(source_name, mesh)
     source.hide_render = True
-    source["sqex_foliage_source"] = True
+    source["ue_foliage_source"] = source["sqex_foliage_source"] = True
     source_collection.objects.link(source)
     source.hide_set(True)
     source_cache[mesh_key] = source
@@ -1395,9 +1410,10 @@ def create_foliage_instances_from_entry(
     )
     component_rot = rotation_from_relative(props.get("RelativeRotation", {}))
     component_scale = scale_from_entry(props, entry)
-    component_matrix = Matrix.LocRotScale(component_loc, component_rot, component_scale)
-
-    locations, rotations, scales = foliage_transform_arrays(instance_transforms, component_matrix, location_scale)
+    # Instance transforms are local to their component. Keep the component
+    # transform on the object so attachments, later edits and nonuniform scale
+    # compose once, without baking it into each point and applying it again.
+    locations, rotations, scales = foliage_transform_arrays(instance_transforms, Matrix.Identity(4), location_scale)
     if not len(locations):
         return None
 
@@ -1435,11 +1451,19 @@ def create_foliage_instances_from_entry(
         "vector", scales.ravel()
     )
 
+    # Keep legacy attributes available to existing scripts and node setups.
+    for name, values in (("sqex_foliage_rotation", rotations), ("sqex_foliage_scale", scales)):
+        legacy_attribute = points.attributes.new(name, "FLOAT_VECTOR", "POINT")
+        legacy_attribute.data.foreach_set("vector", values.ravel())
+
     foliage = bpy.data.objects.new(foliage_name, points)
-    foliage["source_type"] = entry.get("Type", "FoliageInstancedStaticMeshComponent")
-    foliage["sqex_component_name"] = component_name
-    foliage["sqex_foliage_instance_count"] = len(locations)
-    foliage["sqex_foliage_instance_source"] = props.get("FoliageInstanceSource", "bridge")
+    foliage.location = component_loc
+    foliage.rotation_euler = component_rot
+    foliage.scale = component_scale
+    foliage["source_type"] = entry.get("SourceType") or entry.get("Type", "FoliageInstancedStaticMeshComponent")
+    foliage["ue_component_name"] = foliage["sqex_component_name"] = component_name
+    foliage["ue_foliage_instance_count"] = foliage["sqex_foliage_instance_count"] = len(locations)
+    foliage["ue_foliage_instance_source"] = foliage["sqex_foliage_instance_source"] = props.get("FoliageInstanceSource", "bridge")
     if mesh.get("ue_virtual_path"):
         foliage["ue_virtual_path"] = mesh["ue_virtual_path"]
     foliage_collection.objects.link(foliage)
@@ -1507,16 +1531,16 @@ def create_package_skeletal_mesh_instance(
             obj["source_name"] = name
             obj["template_object_path"] = asset.virtual_path
         if armature_obj is not None:
-            armature_obj["sqex_skeleton_asset_path"] = (
+            armature_obj["ue_skeleton_asset_path"] = armature_obj["sqex_skeleton_asset_path"] = (
                 # Kingdom Hearts commonly stores the full reference skeleton
                 # inline in a SkeletalMesh rather than in a linked USkeleton.
                 # The mesh package is still a stable animation-source identity.
                 asset.skeletal_mesh.get("skeletonPath") or asset.virtual_path
             )
-            armature_obj["sqex_skeletal_mesh_asset_path"] = asset.virtual_path
-        mesh_obj["sqex_skeletal_mesh_lod"] = int(asset.skeletal_mesh.get("lodIndex", 0))
-        mesh_obj["sqex_normal_format"] = asset.skeletal_mesh.get("normalFormat") or ""
-        mesh_obj["sqex_linked_skeleton_path"] = asset.skeletal_mesh.get("skeletonPath") or ""
+            armature_obj["ue_skeletal_mesh_asset_path"] = armature_obj["sqex_skeletal_mesh_asset_path"] = asset.virtual_path
+        mesh_obj["ue_skeletal_mesh_lod"] = mesh_obj["sqex_skeletal_mesh_lod"] = int(asset.skeletal_mesh.get("lodIndex", 0))
+        mesh_obj["ue_normal_format"] = mesh_obj["sqex_normal_format"] = asset.skeletal_mesh.get("normalFormat") or ""
+        mesh_obj["ue_linked_skeleton_path"] = mesh_obj["sqex_linked_skeleton_path"] = asset.skeletal_mesh.get("skeletonPath") or ""
         if game_features:
             _initialize_external_emissive_context(mesh_obj)
         return root_obj
@@ -1540,8 +1564,9 @@ def collect_asset_names_for_import(data: list) -> tuple[set[str], set[str]]:
 
         t = entry.get("Type")
         if t in {
-            "EndEnvironmentStaticMeshComponent", "StaticMeshComponent", "TresStaticMeshComponent",
+            "EndEnvironmentStaticMeshComponent", "StaticMeshComponent", "TresStaticMeshComponent", "EndStaticMeshComponent",
             "FoliageInstancedStaticMeshComponent",
+            "InstancedStaticMeshComponent", "HierarchicalInstancedStaticMeshComponent",
         }:
             props = entry.get("Properties", {})
             static_mesh = props.get("StaticMesh", {})
@@ -1557,14 +1582,15 @@ def collect_asset_names_for_import(data: list) -> tuple[set[str], set[str]]:
     return static_asset_names, skeletal_asset_names
 
 
-def collect_package_static_mesh_paths_for_import(data: list) -> set[str]:
+def collect_package_static_mesh_paths_for_import(data: list, *, include_spline_meshes=False) -> set[str]:
     """Collect full StaticMesh object paths supplied by a package UMAP payload."""
     paths: set[str] = set()
     for entry in data:
         if not isinstance(entry, dict) or entry.get("Type") not in {
-            "EndEnvironmentStaticMeshComponent", "StaticMeshComponent", "TresStaticMeshComponent",
+            "EndEnvironmentStaticMeshComponent", "StaticMeshComponent", "TresStaticMeshComponent", "EndStaticMeshComponent",
             "FoliageInstancedStaticMeshComponent",
-        }:
+            "InstancedStaticMeshComponent", "HierarchicalInstancedStaticMeshComponent",
+        } | ({"SplineMeshComponent"} if include_spline_meshes else set()):
             continue
         props = entry.get("Properties", {})
         static_mesh = props.get("StaticMesh", {}) if isinstance(props, dict) else {}
@@ -1660,6 +1686,8 @@ def import_map_entries(
     import_spot_lights: bool = True,
     import_rect_lights: bool = True,
     import_directional_lights: bool = True,
+    import_skylights: bool = True,
+    import_height_fog: bool = True,
     color_lut_loader=None,
     light_texture_loader=None,
     light_profile=None,
@@ -1669,15 +1697,31 @@ def import_map_entries(
     landscape_lod: int = 1,
     max_landscape_vertices: int = 2_000_000,
     landscape_layer_preview: bool = False,
+    import_static_meshes: bool = True,
+    import_foliage: bool = True,
+    import_skeletal_meshes: bool = True,
+    import_decals: bool = True,
+    import_cameras: bool | None = None,
+    import_helpers: bool | None = None,
+    include_hidden_objects: bool = True,
+    import_collision: bool = False,
+    collision_mesh_resolver=None,
+    decal_batch=None,
 ) -> tuple[int, set[str]]:
     """Create requested Blender models and lights from package-decoded UMAP entries."""
     location_scale = _float_or_default(location_scale, 0.01)
+    if import_cameras is None:
+        import_cameras = import_models
+    if import_helpers is None:
+        import_helpers = import_models
     if import_splines is None:
         import_splines = import_models
-    import_lights = import_lights and (import_point_lights or import_spot_lights or import_rect_lights or import_directional_lights)
+    import_lights = import_lights and (import_point_lights or import_spot_lights or import_rect_lights or import_directional_lights or import_skylights)
     import_landscapes = import_models and import_landscapes
     if not isinstance(data, list):
-        raise ValueError("Package map entries must be a list of objects")
+        raise ValueError(strings.MESSAGE_PACKAGE_MAP_ENTRIES_MUST_BE_A_LIST_OF_OBJECTS)
+    if import_models:
+        data = assemblies.expand_prefabs(data)
     terrain_lod = landscape_lod
     if import_landscapes:
         terrain_lod, terrain_vertices = landscapes.plan_lod(data, landscape_lod, max_landscape_vertices)
@@ -1710,15 +1754,46 @@ def import_map_entries(
                 visited.add(id(current))
                 spline_ancestor_ids.add(id(current))
 
-    print(f"[Rebirth Map Import] Decoded {len(data)} top-level entries from {source_name}.")
+    # Recognizing a helper class must not remove its transform from light-only
+    # imports. Preserve required helper/capture frames without their visuals.
+    light_helper_ancestor_ids = set()
+    if (import_lights or import_height_fog) and not import_models:
+        enabled_light_types = {kind for kind, enabled in (
+            ("PointLightComponent", import_point_lights), ("SpotLightComponent", import_spot_lights),
+            ("RectLightComponent", import_rect_lights), ("DirectionalLightComponent", import_directional_lights),
+            ("SkyLightComponent", import_skylights)) if enabled}
+        if import_height_fog:
+            enabled_light_types.add("ExponentialHeightFogComponent")
+        entries_by_key = {key: item for item in data if isinstance(item, dict)
+                          for key in _entry_component_reference_keys(item)}
+        for item in data:
+            if not isinstance(item, dict) or item.get("Type") not in enabled_light_types:
+                continue
+            current, visited = item, {id(item)}
+            while current is not None:
+                reference = (current.get("Properties") or {}).get("AttachParent")
+                current = next((entries_by_key[key] for key in _object_reference_lookup_keys(reference)
+                                if key in entries_by_key), None)
+                if current is None or id(current) in visited:
+                    break
+                visited.add(id(current))
+                if current.get("Type") in {"ArrowComponent", "BillboardComponent"} | scene_captures.COMPONENT_TYPES:
+                    light_helper_ancestor_ids.add(id(current))
+
+    print(f"[Unreal Map Import] Decoded {len(data)} top-level entries from {source_name}.")
 
     physics_root_fallback_asset_names = (
         collect_physics_root_fallback_asset_names(data) if import_models else set()
     )
 
-    static_asset_names = (
-        collect_package_static_mesh_paths_for_import(data) if import_models else set()
-    )
+    mesh_entries = [entry for entry in data if isinstance(entry, dict)
+                    and (include_hidden_objects or not isinstance(entry.get("Properties"), dict)
+                         or (entry["Properties"].get("bVisible") is not False and entry["Properties"].get("bHiddenInGame") is not True))
+                    and ((entry.get("Type") in _INSTANCED_COMPONENT_TYPES and import_foliage)
+                         or (entry.get("Type") == "SplineMeshComponent" and import_splines)
+                         or (entry.get("Type") not in _INSTANCED_COMPONENT_TYPES and entry.get("Type") != "SplineMeshComponent" and import_static_meshes))]
+    static_asset_names = (collect_package_static_mesh_paths_for_import(mesh_entries, include_spline_meshes=import_splines)
+                          if import_models or import_splines else set())
     static_asset_cache = {}
     if static_mesh_resolver is not None:
         for asset_name in sorted(static_asset_names, key=str.casefold):
@@ -1727,7 +1802,7 @@ def import_map_entries(
             except Exception as exc:
                 static_asset_cache[asset_name] = None
                 print(
-                    f"[Rebirth Map Import] ERROR: Game StaticMesh '{asset_name}' "
+                    f"[Unreal Map Import] ERROR: Game StaticMesh '{asset_name}' "
                     f"could not be imported: {exc}"
                 )
     # Skeletal packages are substantially heavier than static component assets.
@@ -1760,6 +1835,9 @@ def import_map_entries(
     def ensure_splines_collection() -> bpy.types.Collection:
         return ensure_typed_import_collection(ensure_root_collection(), "_Splines")
 
+    def ensure_collision_collection() -> bpy.types.Collection:
+        return ensure_typed_import_collection(ensure_root_collection(), "_Collision")
+
     def ensure_lights_collection() -> bpy.types.Collection:
         return ensure_typed_import_collection(ensure_root_collection(), "_Lights")
 
@@ -1782,17 +1860,19 @@ def import_map_entries(
     pending_vector_parameters: list[tuple[int, dict]] = []
     map_mesh_objects: list[bpy.types.Object] = []
     imported_light_objects: list[bpy.types.Object] = []
+    spline_records: list[tuple[dict, bpy.types.Object]] = []
     foliage_source_cache: dict[int, bpy.types.Object] = {}
     foliage_node_group_cache: dict[int, bpy.types.NodeTree] = {}
-    if import_models and game_features:
-        created_count += particles.create_niagara_empties_from_effect_json(
-            data,
-            source_name,
-            location_scale=location_scale,
-        )
-        if worlds.create_world_from_level_data(data, source_name):
+    if game_features and (import_models or import_helpers):
+        if import_helpers:
+            created_count += particles.create_niagara_empties_from_effect_json(
+                data,
+                source_name,
+                location_scale=location_scale,
+            )
+        if import_models and worlds.create_world_from_level_data(data, source_name):
             created_count += 1
-        if import_finite_fog:
+        if import_models and import_finite_fog:
             created_count += worlds.create_finite_fog_volume_from_level_data(
                 data,
                 source_name,
@@ -1808,8 +1888,9 @@ def import_map_entries(
             include_box_reflection_captures=True,
         )
 
-    created_count += post_process.import_camera_regions(
-        data, source_name, location_scale, rotation_from_relative, color_lut_loader)
+    if import_cameras:
+        created_count += post_process.import_camera_regions(
+            data, source_name, location_scale, rotation_from_relative, color_lut_loader)
 
     # Create non-skeletal components first.  Deferred attachment resolution below
     # preserves parent/socket relationships even when a light targets a rig that
@@ -1825,9 +1906,55 @@ def import_map_entries(
         if not isinstance(entry, dict):
             continue
 
+        props_for_visibility = entry.get("Properties") or {}
+        if (not include_hidden_objects and isinstance(props_for_visibility, dict)
+                and (props_for_visibility.get("bVisible") is False or props_for_visibility.get("bHiddenInGame") is True)):
+            continue
         t = entry.get("Type")
+        alias = {"HbkPointLightComponent": "PointLightComponent", "HbkSpotLightComponent": "SpotLightComponent",
+                 "HbkRectLightComponent": "RectLightComponent", "HbkDecalComponent": "DecalComponent"}.get(t)
+        if alias:
+            entry = {**entry, "Type": alias, "SourceType": entry.get("SourceType", t)}
+            t = alias
 
-        if import_models and t == "FoliageInstancedStaticMeshComponent":
+        if import_models and import_collision and t in {"CollisionAssetComponent", "BodySetup"}:
+            metadata = entry.get("BodySetup")
+            props = entry.get("Properties") or {}
+            name = _resolve_outer_name(entry) or entry.get("Name") or "Collision"
+            preview = None
+            native = entry.get("CollisionGeometry") or {}
+            mesh = (collision_mesh_resolver(native["ObjectPath"])
+                    if collision_mesh_resolver is not None and native.get("ObjectPath") else None)
+            if mesh is None and not isinstance(metadata, dict):
+                if entry.get("BodySetupError"):
+                    print(f"[Collision] {entry.get('Name')}: {entry['BodySetupError']}")
+                continue
+            collection = ensure_collision_collection()
+            if mesh is not None:
+                preview = collision.create_collision_mesh(mesh, name, collection, entry)
+            else:
+                preview = collision.create_body_setup_empty(metadata, name, collection, location_scale)
+            # Keep placement separate from the bounds offset/size, so authored
+            # nonuniform scales and deferred attachment transforms stay intact.
+            placement = create_mesh_empty(
+                name, location_from_relative(props.get("RelativeLocation", {}), location_scale),
+                rotation_from_relative(props.get("RelativeRotation", {})), collection,
+                scale=scale_from_entry(props, entry),
+            )
+            placement["source_type"] = entry.get("SourceType") or t
+            preview.parent = placement
+            asset = props.get("CollisionAsset") or {}
+            if isinstance(asset, dict):
+                preview["ue_collision_asset_path"] = asset.get("ObjectPath") or ""
+            register_component_object(component_objects, entry, placement)
+            if component_initializer is not None:
+                component_initializer(placement, entry)
+            if props.get("AttachParent"):
+                pending_parent_attaches.append((placement, props, name))
+            map_mesh_objects.append(placement)
+            created_count += 2
+
+        elif import_models and import_foliage and t in _INSTANCED_COMPONENT_TYPES:
             props = entry.get("Properties", {})
             props = props if isinstance(props, dict) else {}
             static_mesh = props.get("StaticMesh", {})
@@ -1843,7 +1970,7 @@ def import_map_entries(
                 if asset_key:
                     missing_assets.add(asset_key)
                 print(
-                    f"[Rebirth Map Import]   Foliage component '{component_name}' "
+                    f"[Unreal Map Import]   Foliage component '{component_name}' "
                     "has no importable StaticMesh; skipping its instances."
                 )
                 continue
@@ -1859,7 +1986,7 @@ def import_map_entries(
             )
             if foliage is None:
                 print(
-                    f"[Rebirth Map Import]   Foliage component '{component_name}' "
+                    f"[Unreal Map Import]   Foliage component '{component_name}' "
                     "has no decoded instance transforms; skipping it."
                 )
                 continue
@@ -1870,9 +1997,13 @@ def import_map_entries(
             _register_actor_object(actor_objects, _resolve_outer_name(entry) or component_name, foliage)
             register_override_material_targets(material_targets, props, foliage)
             map_mesh_objects.append(foliage)
+            if props.get("AttachSocketName"):
+                pending_attaches.append((foliage, props, props["AttachSocketName"]))
+            elif props.get("AttachParent"):
+                pending_parent_attaches.append((foliage, props, component_name))
             created_count += int(foliage.get("sqex_foliage_instance_count", 0))
 
-        elif import_models and t in {"EndEnvironmentStaticMeshComponent", "StaticMeshComponent", "TresStaticMeshComponent"}:
+        elif import_models and import_static_meshes and t in {"EndEnvironmentStaticMeshComponent", "StaticMeshComponent", "TresStaticMeshComponent", "EndStaticMeshComponent"}:
             props = entry.get("Properties", {})
             if not isinstance(props, dict):
                 props = {}
@@ -1888,7 +2019,9 @@ def import_map_entries(
             loc = location_from_relative(rel_loc, scale_factor=location_scale)
             rot = rotation_from_relative(rel_rot)
 
-            static_collection = ensure_static_collection()
+            is_primitive = (game_asset_path or "").lower().startswith("/engine/basicshapes/")
+            static_collection = (ensure_typed_import_collection(ensure_root_collection(), "_Primitives")
+                                 if is_primitive else ensure_static_collection())
 
             attach_socket = props.get("AttachSocketName")
             has_attach_socket = bool(attach_socket)
@@ -1907,7 +2040,7 @@ def import_map_entries(
                 )
                 if not fallback_asset_name:
                     print(
-                        f"[Rebirth Map Import]   Warning: StaticMesh entry has no parseable ObjectName "
+                        f"[Unreal Map Import]   Warning: StaticMesh entry has no parseable ObjectName "
                         f"for '{attach_name}' and no physics fallback - "
                         "using transform empty."
                     )
@@ -1924,7 +2057,7 @@ def import_map_entries(
                         except Exception as exc:
                             static_asset_cache[fallback_asset_name] = None
                             print(
-                                f"[Rebirth Map Import] ERROR: Game StaticMesh "
+                                f"[Unreal Map Import] ERROR: Game StaticMesh "
                                 f"'{fallback_asset_name}' could not be imported: {exc}"
                             )
                     if asset is not None:
@@ -1937,20 +2070,20 @@ def import_map_entries(
                         new_obj["source_type"] = t
                         new_obj["physics_root_fallback_asset_name"] = fallback_asset_name
                         print(
-                            f"[Rebirth Map Import]   Warning: StaticMesh entry has no parseable ObjectName "
+                            f"[Unreal Map Import]   Warning: StaticMesh entry has no parseable ObjectName "
                             f"for '{attach_name}' - using physics fallback asset "
                             f"'{fallback_asset_name}' | "
                             f"loc=({loc.x:.3f},{loc.y:.3f},{loc.z:.3f})"
                         )
                     else:
                         missing_assets.add(fallback_asset_name)
-                        new_obj = create_mesh_empty(attach_name, loc, rot, static_collection, scale=rel_scale)
+                        new_obj = create_mesh_empty(attach_name, loc, rot, ensure_typed_import_collection(ensure_root_collection(), "_MissingAssets"), scale=rel_scale)
                         new_obj["source_name"] = attach_name
                         new_obj["source_type"] = t
                         new_obj["component_empty_reason"] = "missing_physics_root_fallback_asset"
                         new_obj["physics_root_fallback_asset_name"] = fallback_asset_name
                         print(
-                            f"[Rebirth Map Import]   Warning: StaticMesh entry has no parseable ObjectName "
+                            f"[Unreal Map Import]   Warning: StaticMesh entry has no parseable ObjectName "
                             f"and physics fallback asset is missing "
                             f"for '{attach_name}': '{fallback_asset_name}' - using transform empty."
                         )
@@ -1963,9 +2096,9 @@ def import_map_entries(
             else:
                 missing_assets.add(asset_key or asset_name)
                 placeholder_name = attach_name
-                new_obj = create_mesh_empty(placeholder_name, loc, rot, static_collection, scale=rel_scale)
+                new_obj = create_mesh_empty(placeholder_name, loc, rot, ensure_typed_import_collection(ensure_root_collection(), "_MissingAssets"), scale=rel_scale)
                 print(
-                    f"[Rebirth Map Import]   StaticMesh fallback empty '{placeholder_name}' | "
+                    f"[Unreal Map Import]   StaticMesh fallback empty '{placeholder_name}' | "
                     f"loc=({loc.x:.3f},{loc.y:.3f},{loc.z:.3f})"
                 )
 
@@ -1973,6 +2106,18 @@ def import_map_entries(
                 pending_attaches.append((new_obj, props, attach_socket))
                 attach_socket = None
 
+            new_obj["source_type"] = entry.get("SourceType") or t
+            if props.get("DestructionPreview"):
+                new_obj["ue_destruction_preview"] = props["DestructionPreview"]
+                if props.get("RestTransforms"):
+                    new_obj["ue_rest_transforms"] = json.dumps(props["RestTransforms"], separators=(",", ":"))
+            if new_obj["source_type"] == "EndStaticMeshComponent":
+                # Most authored Rebirth minigame meshes are hidden until game
+                # logic enables them. Keep their geometry editable without
+                # making those template defaults visible in a static scene.
+                hidden = props.get("bVisible") is False or props.get("bHiddenInGame") is True
+                new_obj.hide_render = hidden
+                new_obj.hide_set(hidden)
             register_component_object(component_objects, entry, new_obj)
             if component_initializer is not None:
                 component_initializer(new_obj, entry)
@@ -2003,7 +2148,7 @@ def import_map_entries(
             # -------------------------------------------------------------- #
             created_count += 1
 
-        elif import_models and t in _SKELETAL_COMPONENT_TYPES:
+        elif import_models and import_skeletal_meshes and t in _SKELETAL_COMPONENT_TYPES:
             skeletal_collection = ensure_skeletal_collection()
 
             props = entry.get("Properties", {})
@@ -2029,15 +2174,16 @@ def import_map_entries(
                     skeletal_asset_cache[asset_key] = asset
                 except Exception as exc:
                     skeletal_asset_cache[asset_key] = None
-                    if "has no importable" in str(exc).casefold() and "lod" in str(exc).casefold():
+                    bridge_message = getattr(exc, "bridge_message", str(exc)).casefold()
+                    if "has no importable" in bridge_message and "lod" in bridge_message:
                         non_renderable_skeletal_assets.add(asset_key)
                         print(
-                            f"[Rebirth Map Import] Skipping renderless SkeletalMesh "
+                            f"[Unreal Map Import] Skipping renderless SkeletalMesh "
                             f"'{asset_key}' (the package has no renderable LOD)."
                         )
                     else:
                         print(
-                            f"[Rebirth Map Import] ERROR: Game SkeletalMesh '{asset_key}' "
+                            f"[Unreal Map Import] ERROR: Game SkeletalMesh '{asset_key}' "
                             f"could not be imported: {exc}"
                         )
 
@@ -2052,7 +2198,7 @@ def import_map_entries(
                     game_features=game_features,
                 )
                 print(
-                    f"[Rebirth Map Import]   SkeletalMesh '{instance_name}' "
+                    f"[Unreal Map Import]   SkeletalMesh '{instance_name}' "
                     f"(asset lookup: '{asset_name}', "
                     f"template: '{template_object_path}') | "
                     f"loc=({loc.x:.3f},{loc.y:.3f},{loc.z:.3f})"
@@ -2060,12 +2206,12 @@ def import_map_entries(
             else:
                 if asset_key and asset_key not in non_renderable_skeletal_assets:
                     missing_assets.add(asset_key)
-                obj = create_mesh_empty(instance_name, loc, rot, skeletal_collection, scale=rel_scale)
+                obj = create_mesh_empty(instance_name, loc, rot, ensure_typed_import_collection(ensure_root_collection(), "_MissingAssets") if asset_key and asset_key not in non_renderable_skeletal_assets else skeletal_collection, scale=rel_scale)
                 obj["source_name"] = instance_name
                 if template_object_path:
                     obj["template_object_path"] = template_object_path
                 print(
-                    f"[Rebirth Map Import]   SkeletalMesh empty '{instance_name}' | "
+                    f"[Unreal Map Import]   SkeletalMesh empty '{instance_name}' | "
                     f"loc=({loc.x:.3f},{loc.y:.3f},{loc.z:.3f})  "
                     f"rot=({math.degrees(rot.x):.2f},{math.degrees(rot.y):.2f},{math.degrees(rot.z):.2f}) deg"
                 )
@@ -2106,12 +2252,12 @@ def import_map_entries(
             try:
                 obj = splines.create_spline(entry, instance_name, ensure_splines_collection(), location_scale)
             except (TypeError, ValueError, KeyError) as exc:
-                print(f"[Rebirth Map Import] Spline '{instance_name}' could not be imported: {exc}")
+                print(f"[Unreal Map Import] Spline '{instance_name}' could not be imported: {exc}")
                 obj = None
             if obj is None:
                 # A path with no authored curve can still carry the transform
                 # of attached mesh spans or other component children.
-                print(f"[Rebirth Map Import] Spline '{instance_name}' has no usable points; retaining its transform.")
+                print(f"[Unreal Map Import] Spline '{instance_name}' has no usable points; retaining its transform.")
                 obj = create_mesh_empty(instance_name, Vector((0, 0, 0)), Euler((0, 0, 0)), ensure_splines_collection())
             obj.location = location_from_relative(props.get("RelativeLocation", {}), scale_factor=location_scale)
             obj.rotation_euler = rotation_from_relative(props.get("RelativeRotation", {}))
@@ -2124,6 +2270,7 @@ def import_map_entries(
                 component_initializer(obj, entry)
             _register_actor_object(actor_objects, actor_name or component_name, obj)
             map_mesh_objects.append(obj)
+            spline_records.append((entry, obj))
             if props.get("AttachSocketName"):
                 pending_attaches.append((obj, props, props["AttachSocketName"]))
             elif props.get("AttachParent"):
@@ -2131,12 +2278,13 @@ def import_map_entries(
             created_count += 1
 
         elif ((import_models and t == "TresRootComponent") or id(entry) in spline_ancestor_ids or
+              id(entry) in light_helper_ancestor_ids or
               ((import_models or import_lights or import_splines) and
                (entry.get("SourceType") or t) == "SQEX_SplineRootComponent") or
-              ((import_models or import_lights) and t == "SceneComponent" and entry.get("AttachmentParentOnly")) or
+              ((import_models or import_lights or import_cameras or import_helpers) and t == "SceneComponent" and entry.get("AttachmentParentOnly")) or
               ((import_models or import_lights) and t in _SPLINE_COMPONENT_TYPES) or
               (not game_features and (
-                  (import_models or import_lights) and t == "SceneComponent"))):
+                  (import_models or import_lights or import_cameras or import_helpers) and t == "SceneComponent"))):
             # Kingdom Hearts event-pawn Blueprints put their actor/world
             # transform on a TresRootComponent and attach the visible
             # TresSkeletalMeshComponent below it.  Preserve that tiny parent
@@ -2171,19 +2319,23 @@ def import_map_entries(
             )
             root_obj["source_name"] = root_name
             root_obj["source_type"] = source_type
+            if entry.get("Assembly"):
+                root_obj["ue_prefab"] = assemblies.metadata(entry["Assembly"])
+                if entry["Assembly"].get("Warning"):
+                    print(f"[Prefab] {root_name}: {entry['Assembly']['Warning']}")
             if sqex_spline:
                 root_obj["ue_sqex_spline_properties"] = json.dumps(props, ensure_ascii=False)
             register_component_object(component_objects, entry, root_obj)
             if component_initializer is not None:
                 component_initializer(root_obj, entry)
             _register_actor_object(actor_objects, root_name, root_obj)
-            if not game_features or entry.get("AttachmentParentOnly") or sqex_spline or id(entry) in spline_ancestor_ids:
+            if not game_features or entry.get("AttachmentParentOnly") or sqex_spline or id(entry) in spline_ancestor_ids or id(entry) in light_helper_ancestor_ids:
                 map_mesh_objects.append(root_obj)
                 if props.get("AttachParent"):
                     pending_parent_attaches.append((root_obj, props, root_name))
             created_count += 1
 
-        elif import_models and t == "SceneComponent" and extract_setpos_lookup_name_from_entry(entry):
+        elif import_helpers and t == "SceneComponent" and extract_setpos_lookup_name_from_entry(entry):
             lookup_name = extract_setpos_lookup_name_from_entry(entry)
             setpos_collection = ensure_setpos_collection()
             obj = create_setpos_object_from_entry(
@@ -2218,7 +2370,7 @@ def import_map_entries(
 
             created_count += 1
 
-        elif import_models and t == "EndLayoutObjectPack":
+        elif import_helpers and t == "EndLayoutObjectPack":
             layout_collection = ensure_layout_objects_collection()
             pack_created_count = 0
             for key, value in iter_layout_object_pack_objects(entry):
@@ -2240,7 +2392,7 @@ def import_map_entries(
             name = entry.get("Name") or "Landscape"
             try:
                 if light_texture_loader is None or not hasattr(light_texture_loader, "landscape_mesh"):
-                    raise ValueError("Terrain needs a mounted package session; loose JSON alone has no height pixels.")
+                    raise ValueError(strings.MESSAGE_TERRAIN_NEEDS_A_MOUNTED_PACKAGE_SESSION_LOOSE_JSON_ALONE_HAS_N)
                 payload = light_texture_loader.landscape_mesh(info, terrain_lod)
                 terrain_collection = ensure_typed_import_collection(ensure_root_collection(), "_Terrain")
                 terrain_collection["ue_landscape_requested_lod"] = landscape_lod
@@ -2267,12 +2419,66 @@ def import_map_entries(
                 pending_parent_attaches.append((obj, props, name))
             created_count += 1
 
-        elif import_models and t in {"DecalComponent", "CameraComponent", "CineCameraComponent"}:
+        elif import_helpers and t == "ArrowComponent":
+            props = entry.get("Properties") or {}
+            name = _resolve_light_name(entry, "Arrow")
+            collection = ensure_typed_import_collection(ensure_root_collection(), "_Arrows")
+            obj, display = arrows.create_arrow(name, props, collection, location_scale)
+            obj.location = location_from_relative(props.get("RelativeLocation", {}), location_scale)
+            obj.rotation_euler = component_rotation_from_relative(props.get("RelativeRotation", {}), obj)
+            obj.scale = component_scale_from_entry(props, obj)
+            obj["source_type"] = entry.get("SourceType", t)
+            register_component_object(component_objects, entry, obj)
+            if component_initializer is not None:
+                component_initializer(obj, entry)
+                component_initializer(display, entry)
+            map_mesh_objects.append(obj)
+            if props.get("AttachSocketName"):
+                pending_attaches.append((obj, props, props["AttachSocketName"]))
+            elif props.get("AttachParent"):
+                pending_parent_attaches.append((obj, props, name))
+            created_count += 1
+
+        elif import_helpers and t == "BillboardComponent":
+            props = entry.get("Properties") or {}
+            name = _resolve_light_name(entry, "Billboard")
+            collection = ensure_typed_import_collection(ensure_root_collection(), "_Billboards")
+            obj, sprite = billboards.create_billboard(name, props, collection, location_scale, light_texture_loader)
+            obj.location = location_from_relative(props.get("RelativeLocation", {}), location_scale)
+            obj.rotation_euler = component_rotation_from_relative(props.get("RelativeRotation", {}), obj)
+            obj.scale = component_scale_from_entry(props, obj)
+            obj["source_type"] = entry.get("SourceType", t)
+            register_component_object(component_objects, entry, obj)
+            if component_initializer is not None:
+                component_initializer(obj, entry)
+                if sprite is not None:
+                    component_initializer(sprite, entry)
+                    sprite["ue_receives_decals"] = False
+            map_mesh_objects.append(obj)
+            if props.get("AttachSocketName"):
+                pending_attaches.append((obj, props, props["AttachSocketName"]))
+            elif props.get("AttachParent"):
+                pending_parent_attaches.append((obj, props, name))
+            created_count += 1
+
+        elif ((import_models and import_decals and t == "DecalComponent") or
+                                (import_cameras and t in ({"CameraComponent", "CineCameraComponent"} | scene_captures.COMPONENT_TYPES))):
             props = entry.get("Properties") or {}
             name = _resolve_light_name(entry, t.removesuffix("Component"))
-            collection = ensure_typed_import_collection(ensure_root_collection(), "_Decals" if t == "DecalComponent" else "_Cameras")
+            collection = ensure_typed_import_collection(ensure_root_collection(), "_Decals" if t == "DecalComponent" else "_SceneCaptures" if t in scene_captures.COMPONENT_TYPES else "_Cameras")
             if t == "DecalComponent":
                 obj = decals.create_decal_object(name, props, collection, location_scale, light_texture_loader)
+                if decal_batch is not None:
+                    decal_batch.append(obj)
+            elif t in scene_captures.COMPONENT_TYPES:
+                outer = entry.get("Outer") or {}
+                outer_path = decals.reference_path(outer)
+                if not outer_path and isinstance(outer, dict):
+                    outer_path = decals.reference_path(outer.get("ObjectName"))
+                obj = scene_captures.create_capture_camera(name, props, collection, location_scale,
+                    source_id=str(getattr(light_texture_loader, "cache_namespace", "")),
+                    component_path=outer_path + "." + str(entry.get("Name", "")) if outer_path else "",
+                    map_path=source_name)
             else:
                 obj = cameras.create_camera_object(name, props, collection, location_scale, cine=t == "CineCameraComponent")
             obj.location = location_from_relative(props.get("RelativeLocation", {}), location_scale)
@@ -2289,7 +2495,7 @@ def import_map_entries(
                 pending_parent_attaches.append((obj, props, name))
             created_count += 1
 
-        elif import_models and t in {"TextRenderComponent", "EndTextRenderComponent"}:
+        elif import_helpers and t in {"TextRenderComponent", "EndTextRenderComponent"}:
             props = entry.get("Properties") or {}
             name = _resolve_light_name(entry, "TextRender")
             obj = text_render.create_text_object(name, props, ensure_typed_import_collection(ensure_root_collection(), "_Text"), location_scale)
@@ -2306,13 +2512,56 @@ def import_map_entries(
                 pending_parent_attaches.append((obj, props, name))
             created_count += 1
 
+        elif import_height_fog and t == "ExponentialHeightFogComponent":
+            props = entry.get("Properties") or {}
+            # Rebirth's ContextA dialect is handled by its existing finite fog
+            # importer. Do not create a second stock-UE volume for that entry.
+            if game_features and props.get("ContextA"):
+                continue
+            name = _resolve_light_name(entry, "HeightFog")
+            obj = height_fog.create_height_fog(name, props,
+                ensure_typed_import_collection(ensure_root_collection(), "_HeightFog"), location_scale)
+            obj.location = location_from_relative(props.get("RelativeLocation", {}), location_scale)
+            obj.rotation_euler = component_rotation_from_relative(props.get("RelativeRotation", {}), obj)
+            obj.scale = component_scale_from_entry(props, obj)
+            obj["source_type"] = entry.get("SourceType", t)
+            register_component_object(component_objects, entry, obj)
+            if component_initializer is not None:
+                component_initializer(obj, entry)
+            map_mesh_objects.append(obj)
+            if props.get("AttachSocketName"):
+                pending_attaches.append((obj, props, props["AttachSocketName"]))
+            elif props.get("AttachParent"):
+                pending_parent_attaches.append((obj, props, name))
+            created_count += 1
+
+        elif import_lights and import_skylights and t == "SkyLightComponent":
+            props = entry.get("Properties") or {}
+            name = _resolve_light_name(entry, "SkyLight")
+            obj = skylights.create_skylight(name, props, ensure_child_collection(ensure_lights_collection(), f"{ensure_root_collection().name}_Skylights"), light_texture_loader, exposure_mult)
+            obj.location = location_from_relative(props.get("RelativeLocation", {}), location_scale)
+            obj.rotation_euler = component_rotation_from_relative(props.get("RelativeRotation", {}), obj)
+            obj.scale = component_scale_from_entry(props, obj)
+            obj["source_type"] = entry.get("SourceType", t)
+            register_component_object(component_objects, entry, obj)
+            if component_initializer is not None:
+                component_initializer(obj, entry)
+            map_mesh_objects.append(obj)
+            if props.get("AttachSocketName"):
+                pending_attaches.append((obj, props, props["AttachSocketName"]))
+            elif props.get("AttachParent"):
+                pending_parent_attaches.append((obj, props, name))
+            created_count += 1
+
         elif import_lights and (
             (import_point_lights and t == "PointLightComponent") or
             (import_spot_lights and t == "SpotLightComponent") or
             (import_rect_lights and t == "RectLightComponent") or
             (import_directional_lights and t == "DirectionalLightComponent")
         ):
-            lights_collection = ensure_lights_collection()
+            light_suffix = {"PointLightComponent": "_PointLights", "SpotLightComponent": "_SpotLights",
+                            "RectLightComponent": "_AreaLights", "DirectionalLightComponent": "_SunLights"}[t]
+            lights_collection = ensure_child_collection(ensure_lights_collection(), f"{ensure_root_collection().name}{light_suffix}")
 
             props = entry.get("Properties", {})
             creator = {"PointLightComponent": create_point_light_from_entry,
@@ -2334,6 +2583,7 @@ def import_map_entries(
                 attach_parent_obj=attach_parent_obj,
             )
             lights.apply_source_texture(light_obj, light_texture_loader)
+            light_obj["source_type"] = entry.get("SourceType") or t
             imported_light_objects.append(light_obj)
             register_component_object(component_objects, entry, light_obj)
             if component_initializer is not None:
@@ -2378,7 +2628,7 @@ def import_map_entries(
 
     if pending_attaches:
         print(
-            f"[Rebirth Map Import] Processing {len(pending_attaches)} deferred attach request(s) "
+            f"[Unreal Map Import] Processing {len(pending_attaches)} deferred attach request(s) "
             f"for '{os.path.basename(source_name)}'."
         )
         for child_obj, props, attach_socket in pending_attaches:
@@ -2430,21 +2680,36 @@ def import_map_entries(
         if target is not None:
             _apply_vector_parameter_props(target, entry.get("Properties", {}))
 
+    if import_splines:
+        created_count += spline_meshes.group_mesh_spans(
+            spline_records, map_mesh_objects, static_asset_cache, missing_assets,
+            import_models=import_models, component_initializer=component_initializer,
+        )
+
     if map_mesh_objects and parent_to_root:
         root = ensure_map_import_root(
             ensure_root_collection(), source_name, display_size=location_scale * 100.0,
         )
         parent_map_objects_to_root(root, map_mesh_objects)
+    container_records = [entry for entry in data if isinstance(entry, dict) and entry.get("Type") == "SceneAssembly"]
+    if container_records and (map_mesh_objects or target_collection is not None):
+        root = ensure_map_import_root(ensure_root_collection(), source_name, display_size=location_scale * 100.0)
+        root["ue_scene_assemblies"] = json.dumps(container_records, ensure_ascii=False, separators=(",", ":"))
 
     if bake_light_parameters and imported_light_objects:
         # Final transforms, inherited properties and MaterialParameterLight
         # overrides must be evaluated before freezing native light settings.
         from .light_rig import bake_static_light_parameters
         baked = bake_static_light_parameters(imported_light_objects)
-        print(f"[Rebirth Map Import] Baked parameters on {baked} static light(s).")
+        print(f"[Unreal Map Import] Baked parameters on {baked} static light(s).")
+
+    if import_models and decal_batch is None:
+        projected = decals.project_decals(map_mesh_objects)
+        if projected:
+            print(f"[Talisman Decal] Projected {projected} decal(s) onto receiver surfaces.")
 
     print(
-        f"[Rebirth Map Import] Finished '{os.path.basename(source_name)}' - "
+        f"[Unreal Map Import] Finished '{os.path.basename(source_name)}' - "
         f"{created_count} item(s) created, {len(missing_assets)} missing asset(s)."
     )
     return created_count, missing_assets

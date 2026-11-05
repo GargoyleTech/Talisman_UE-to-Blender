@@ -1,4 +1,8 @@
 """English import tooltips. Edit text here; keep variable names stable."""
+GENERIC_ANIMATION_MONTAGE_SLOT = 'Montage slot enabled initially; leave blank for the first authored slot. Other slots are imported as muted NLA tracks'
+MAP_DEFER_STREAMING_MAPS = 'Create selectable wireframe regions instead of immediately importing referenced sublevels. Select regions and use Object > Talisman > Load Selected Map Regions. Child maps are discovered one level at a time'
+MAP_IMPORT_HEIGHT_FOG = 'Create editable height-dependent volume approximations from standard Unreal exponential height fog components'
+MAP_RELOAD_STREAMING_MAPS = 'Import again even if this map was already loaded in this scene; existing objects are retained'
 
 # -----------------------------------------------------------------------------
 # Shared Import
@@ -123,7 +127,7 @@ ANIMATION_IMPORT = ('Import compatible {game_name} AnimSequence assets as Blende
 # File > Import > Talisman > Generic UE4.
 # Mesh / UMAP, animation, sequence binding, and LevelSequence dialogs.
 # addon/formats/unreal_mesh/animations.py (import_generic_unreal_animation_description)
-GENERIC_ANIMATION_DESCRIPTION = ('Import AnimSequence clips for a selected generic package armature as separate Actions')
+GENERIC_ANIMATION_DESCRIPTION = ('Import sequences as Actions and montages/composites as editable NLA strips for a selected generic package armature')
 # addon/formats/unreal_mesh/animations.py (import_generic_unreal_animation_virtual_path)
 # addon/formats/unreal_mesh/sequences.py (import_generic_unreal_sequence_virtual_path)
 GENERIC_PACKAGE_PATH = ('Optional exact package path instead of browser selection')

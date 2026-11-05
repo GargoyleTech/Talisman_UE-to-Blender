@@ -55,6 +55,35 @@ dependencies, including debug symbols.
 
 ## Usage
 
+Generic game profiles have an optional **Prune inactive material textures
+(experimental)** setting in the profile editor beside the PBR mappings. It is
+off by default and saved per profile. Reimport after changing it; the material
+cache distinguishes the two modes. Specialized title material builders are
+unaffected.
+
+The bridge reads inline shader maps only when this option is enabled. It uses
+the nearest material/ancestor with readable shader resources and unions its
+texture parameter names across those resources. Child assignments are resolved
+before evaluating references; active names conservatively protect inherited
+defaults too. Unlabelled inventory entries are retained, as are textures with
+an active alias, streaming metadata, embedded exports, master referenced-texture
+entries, or references from a material function's dependency inventory.
+Missing/empty/failed shader data, incomplete inventories, external textures and
+virtual texture stacks keep the full inventory. This does not reconstruct the
+Unreal material graph or incorporate the experimental Rebirth parser skips.
+
+The `generic_material` response includes `pruning.status`, `shaderSource`, and
+`skipped` entries with paths, parameter names and reasons. Imported Blender
+materials store this JSON as `ue_texture_pruning`. The asset server accepts
+`--prune-material-textures` after its existing positional arguments; it must be
+selected before packages are loaded.
+
+Run `dotnet run --project bridge/MaterialPruningTests -c Release` for decision
+checks, and run `bridge/blender_material_pruning_test.py` in background Blender
+with an isolated `BLENDER_USER_CONFIG` for profile persistence and cache checks.
+Its optional `--config` and `--samples` arguments exercise the local game probe
+fixtures without embedding keys or game paths in the test.
+
 `blender_preferences_persistence_test.py` exercises Blender's actual add-on
 disable/enable path, source reloads, nested profiles and mappings, deleted
 presets, failed backup writes, stale/corrupt backups, and failed registration.
@@ -101,13 +130,35 @@ convention, and the `Usage:` string at the top of `Program.cs` for the
 one-shot CLI form.
 
 Mounted package lookup is case-insensitive, matching Unreal object references.
+Rebirth `AutoGenCollision` actor exports include `CollisionAssetComponent`
+placements and resolve the referenced native `CollisionAsset` and optional
+`BodySetup`. The `collision_mesh` action decodes Rebirth's aligned cooked PhysX
+heightfields, triangle meshes and convex hulls; numeric geometry and face
+material/shape attributes use the binary sidecar transport. BodySetup bounds
+remain available as a preview/fallback. See the [format notes](../addon/formats/ue_map/README_COLLISION.md).
+`blender_rebirth_collision_test.py` checks preference toggles,
+streaming discovery and transforms without game files;
+`blender_rebirth_collision_game_test.py -- GAME_ROOT OODLE_DLL USMAP [REPORT_JSON]`
+checks discovery and the registered importer against real collision maps.
+`blender_rebirth_collision_geometry_test.py` checks mesh sharing and fallback;
+`blender_rebirth_collision_geometry_game_test.py` checks all three cooked types
+through the real operator and binary transport. `CollisionTests` contains the
+standalone synthetic cooked-format regression suite.
+
 Requests retain the mounted filename's spelling before raw mesh decoding.
 `blender_rebirth_package_paths_test.py -- GAME_ROOT OODLE_DLL USMAP [REPORT_JSON]`
 checks both G-Bike terrain/gimmick maps through the registered UMAP operator,
 including their 35 `Minigame` references to the mounted `MiniGame` folder,
 identical geometry for lowercase filenames, and rejection of absent assets.
 
-Generic imports use `generic:GAME_UE4_27` (or another CUE4Parse `EGame` name)
+Generic imports include release-named templates for the eight titles documented in
+[NEW_GAME_PROFILES_AND_COMPONENTS.md](NEW_GAME_PROFILES_AND_COMPONENTS.md).
+That document inventories every observed component in their tested demo maps,
+records the albedo/normal parameter defaults and keeps parser/scene limits
+separate from successful asset exports. The audit retains Demo in these eight
+build names; templates omit it. Required AES keys and mappings are user inputs.
+
+Use `generic:GAME_UE4_27` (or another CUE4Parse `EGame` name)
 as the game profile. `--capabilities` lists the profiles in the compiled runtime
 without mounting a game. `GenericUnreal.cs` handles profile validation, mounted
 path resolution, and material texture inventories. Generic sessions use the
@@ -157,6 +208,14 @@ component classes even when CUE4Parse reads those classes as plain UObjects.
 Their transforms become SceneComponent helpers with source/component paths.
 This includes Hogwarts Legacy's PhysicalResponse and AnimatedLight parents.
 
+Hogwarts Legacy's exact `PointLightComponentWithCullingSettings`,
+`SpotLightComponentWithCullingSettings` and `RectLightComponentWithCullingSettings`
+classes now reach the standard static-light converters. Creator Kit constructor
+evidence, validation of all 834 installed point/spot instances, and leads for
+water, seasonal variants, weather and effects are recorded in the
+[Creator Kit investigation](HOGWARTS_CREATOR_KIT.md). Game-specific clipping and
+runtime culling remain unsupported.
+
 `GenericTextureExporter.cs` reads single-layer virtual textures from tiled
 VTData, including packages with no conventional mip array. Generic volume
 textures are retained as labelled vertical slice atlases in the material
@@ -174,12 +233,15 @@ Blueprint-inherited light dimensions/intensity, and imports real text components
 with their authored hidden flags. Text uses Blender's font as an approximation;
 rect-light barn doors and source textures now drive Cycles emission masks.
 `blender_ue_light_test.py` measures radial, cone, area, barn-door and texture
-behavior in scene-linear Cycles renders. `blender_ue_light_animation_test.py`
+behavior in scene-linear Cycles renders, including baked point/spot Radius
+sweeps across the receiver with Soft Falloff on/off and both radial modes.
+`blender_ue_light_animation_test.py`
 checks both cutscene importers and saved-file controls. See
 [UE4 lights](../addon/formats/ue_map/README_LIGHTS.md) for calibration and
 finite-source approximation details.
 `blender_baked_light_test.py` checks static map light baking, direct native
-property edits, animation guards, helper refresh, render equality and save/load.
+property edits, animation guards, helper/shared-node refresh, render equality
+and save/load.
 
 The `texture` and `generic_texture` asset-server requests accept optional
 `maxTextureResolution` (longest edge in pixels, `0` for unlimited) and
@@ -285,6 +347,9 @@ and `mipPayloadBytes` for diagnostics; source dimensions and relative mip offset
 keep their original meaning.
 
 The Python session requests optional `instanceOutput` with map actor data.
+SQEX native ISM/HISM components now normalize to the foliage instancing path;
+legacy Remake/KH matrix arrays are recovered with bounded, validated framing.
+See [SQEX instancing](SQEX_INSTANCING.md) for formats and installed-game tests.
 Foliage components then return a version-1 `binaryInstances` descriptor in
 `PerInstanceSMData`, naming a temporary little-endian float32 stream shaped
 `[instance_count, 10]`: translation XYZ, quaternion WXYZ and scale XYZ. Components
@@ -419,6 +484,46 @@ sampled texture exports matched its bytes and mip metadata across capped,
 offset and unlimited requests. Separate real-game checks preserved Rebirth
 static/skeletal geometry and the MEC sample's 429 meshes / 2,283 placements,
 including exact topology, UVs, normals, shape keys and placement transforms.
+`blender_spline_mesh_pool_test.py` verifies one `NODE_` curve per owning path
+and source mesh, exact disconnected spans, coincident mesh/curve origins,
+shared mesh datablocks, material overrides, nested attachment frames, missing
+sources and the independent model/spline switches. It passes in Blender 4.5.3
+and 5.1.2. The installed Five Laps demo's `bp_splinemesh41` retains all 65 saved
+segments in two curves (38/27 splines), with two source meshes and a maximum
+measured world-shape error of 0.000045 meters.
+
+`blender_spline_deformation_test.py` validates the standalone Python generator
+for the authored deformation graph and its saved modifier
+values. Blender 5.x imports attach it to each pool source with that source's
+curve reference; no subdivision is added. The current 97-node / 132-link graph
+normalizes X using the full bounding-box span (`max X - min X`) and maps the
+mesh minimum onto the curve start. The two single-input Join Geometry nodes
+and subtraction of zero are removed, and four multiply/scale-and-add pairs
+use Vector Math Multiply Add nodes. `blender_spline_length_test.py` checks actual centered and
+offset mesh extents, zero-size bounds, disabled normalization, original-mesh
+exclusion and preserved source data. The supplied graph's two coincident copies
+per two-point spline remain. Blender 4.x retains the
+source meshes and curves without attempting unsupported bundle nodes.
+
+Source meshes copy only their curve origin's world position and retain their
+own rotation/scale. They attach directly to the map origin, separately from
+curve/actor transforms. Pooling and generator fixtures verify independence
+under rotated/nonuniform path roots and preserve user-edited Euler/quaternion
+rotations. Rerunning the standalone generator also repairs older imports;
+the modifier graph stays shared. `blender_spline_forward_axis_test.py` checks
+Rotate axis? initialization from retained Unreal forward axes (X: zero,
+Y: Z +90°, Z: Y +90°), including the imported Y reflection. It compares ordered
+evaluated vertices for asymmetric sources, checks existing modifier updates,
+and leaves native roll as metadata. Unknown or mixed axes
+record a curve warning instead of selecting one segment's value for the pool.
+Source scale initializes from the signed mean of each saved segment's start/end
+cross-section factors, using object scale `(abs(width), width, height)` and
+longitudinal factor 1 for zero width. This is an approximation for variable or
+unequal scales. `blender_spline_average_scale_test.py` verifies endpoint defaults,
+signed averages, invalid inputs, preserved manual edits, and evaluated mirrors
+and uniform size with unchanged centerlines. The pool fixture checks automatic
+initialization during actual map-import assembly, including Blender 4.x.
+
 The foliage fixture validates shared stream ranges and compares 6,000 transform
 cases with the original mathutils path, including negative/zero scales, shear
 and near-gimbal rotations. Its 100,000-instance numerical conversion measured

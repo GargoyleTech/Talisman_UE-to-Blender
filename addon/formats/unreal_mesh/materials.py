@@ -1,5 +1,7 @@
 """Build a default surface and link discovered textures only when mapped."""
 
+from ...language import strings
+
 import json
 import re
 
@@ -119,7 +121,7 @@ def _apply_pbr_mapping(material, nodes, output, parameter_nodes, mapping, warnin
         if selected_candidate is None:
             names = ", ".join(f"'{name}'" for name, _parameter, _channel in candidates)
             warnings.append(
-                f"Profile PBR mapping could not find any texture parameter for {slot}: {names}."
+                strings.MESSAGE_PROFILE_PBR_MAPPING_COULD_NOT_FIND_ANY_TEXTURE_PARAMETER_FOR.format(slot=(slot), names=(names))
             )
         else:
             selected[slot] = selected_candidate
@@ -181,6 +183,7 @@ def build_material(material_name, material_path, material_data, image_loader):
     material["ue_texture_namespace"] = texture_namespace
     material["ue_virtual_path"] = material_path
     material["ue_material_type"] = material_data.get("type") or ""
+    material["ue_texture_pruning"] = json.dumps(material_data.get("pruning") or {"status": "disabled"}, ensure_ascii=False)
     nodes = material.node_tree.nodes
     nodes.clear()
     output = nodes.new("ShaderNodeOutputMaterial")
@@ -229,9 +232,9 @@ def build_material(material_name, material_path, material_data, image_loader):
             if reason:
                 node["ue_texture_unavailable_reason"] = reason
                 node["ue_texture_type"] = info.get("textureType", "")
-                warnings.append(f"{path}: {reason}")
+                warnings.append(strings.MESSAGE_TEXT_9C3EAB51.format(path=(path), reason=(reason)))
             else:
-                warnings.append(f"Could not decode texture: {path}")
+                warnings.append(strings.MESSAGE_COULD_NOT_DECODE_TEXTURE.format(path=(path)))
         elif node.image.get("ue_texture_layout") == "VOLUME_ATLAS":
             node["ue_texture_layout"] = "VOLUME_ATLAS"
             node.label = "Volume slice atlas: " + node.label

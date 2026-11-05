@@ -1,0 +1,186 @@
+{
+  "probe_date": "2026-10-30",
+  "purpose": "Fingerprints of local source files used by UE4_TONEMAPPING_LUT_SOURCE_PROBE.md; no engine source is embedded.",
+  "hash_scope": "Raw file bytes or uncompressed ZIP member bytes; archive containers were not hashed.",
+  "snapshots": [
+    {
+      "version": "4.18.3",
+      "storage": "zip",
+      "location": "A:\\programs\\UE4 source\\4.18\\UnrealEngine-4.18.3-release.zip",
+      "member_prefix": "UnrealEngine-4.18.3-release/",
+      "files": [
+        {
+          "path": "Engine/Build/Build.version",
+          "bytes": 182,
+          "lines": 10,
+          "sha256": "cd970f39b463e568276638a8e30333486a891f93c1627bf7d28ad5ab2ec45e47"
+        },
+        {
+          "path": "Engine/Shaders/Private/PostProcessCombineLUTs.usf",
+          "bytes": 14318,
+          "lines": 461,
+          "sha256": "2e39cb1b846d7d37dea208b0b7f607d2a136466f1437c11bbdbe046183fd9f9b"
+        },
+        {
+          "path": "Engine/Shaders/Private/PostProcessTonemap.usf",
+          "bytes": 26091,
+          "lines": 835,
+          "sha256": "151370b3cea1f82e6f0144e2e10c6de4077344cb6b0a61543c9fa4565124f0c0"
+        },
+        {
+          "path": "Engine/Shaders/Private/TonemapCommon.ush",
+          "bytes": 12487,
+          "lines": 375,
+          "sha256": "a061a3ec614844622a2611a504b3307a64981f19d3591d93f7cb77bf7d9e6a3b"
+        },
+        {
+          "path": "Engine/Source/Runtime/Renderer/Private/PostProcess/PostProcessCombineLUTs.cpp",
+          "bytes": 41952,
+          "lines": 1050,
+          "sha256": "e5d15438649c28506389180c6fb665a5d9c1e55d526672f7b8dad9888ada93e4"
+        },
+        {
+          "path": "Engine/Source/Runtime/Engine/Private/Scene.cpp",
+          "bytes": 20383,
+          "lines": 506,
+          "sha256": "dccadf9dd9848cd2230194310056ba65101119c6b09de1896e75c7c92fbc9103"
+        }
+      ]
+    },
+    {
+      "version": "4.26.2",
+      "storage": "zip",
+      "location": "A:\\programs\\UE4 source\\4.26\\UnrealEngine-4.26.2-release.zip",
+      "member_prefix": "UnrealEngine-4.26.2-release/",
+      "files": [
+        {
+          "path": "Engine/Build/Build.version",
+          "bytes": 202,
+          "lines": 10,
+          "sha256": "1c85c8a678e1e67d03938595c4b84dba51d4d825d3b47221df02019e364f1dd1"
+        },
+        {
+          "path": "Engine/Shaders/Private/PostProcessCombineLUTs.usf",
+          "bytes": 16945,
+          "lines": 534,
+          "sha256": "1f30ff00899629cd7048008a076e249a554a157f05e8a4a0ea638bffc683522f"
+        },
+        {
+          "path": "Engine/Shaders/Private/PostProcessTonemap.usf",
+          "bytes": 30516,
+          "lines": 948,
+          "sha256": "6dd121b926af9bfc92e30812fdad6257e372400064b6fb1901692bcb3e68fa27"
+        },
+        {
+          "path": "Engine/Shaders/Private/TonemapCommon.ush",
+          "bytes": 13801,
+          "lines": 416,
+          "sha256": "7392597122a88de33bda1d006480e28fc2bfb3796cb85a715a4e778f0cb3ca24"
+        },
+        {
+          "path": "Engine/Source/Runtime/Renderer/Private/PostProcess/PostProcessCombineLUTs.cpp",
+          "bytes": 19004,
+          "lines": 527,
+          "sha256": "a6f061a39a287d3cafb046a3ea73905a7120d663882ccaad56508d7a0d782ac8"
+        },
+        {
+          "path": "Engine/Source/Runtime/Engine/Private/Scene.cpp",
+          "bytes": 60109,
+          "lines": 1221,
+          "sha256": "ba016507031278ba5a349c517b59334ecf5c78d6c0151f10c4c7116278cd8013"
+        }
+      ]
+    },
+    {
+      "version": "4.27.0",
+      "storage": "directory",
+      "location": "A:\\programs\\UE4 source\\UnrealEngine-4.27.0-release",
+      "files": [
+        {
+          "path": "Engine/Build/Build.version",
+          "bytes": 195,
+          "lines": 10,
+          "sha256": "9f8b43c6efbc2a33801652ba6205fbed50f43108a8ac13631718e94cc94b7625"
+        },
+        {
+          "path": "Engine/Shaders/Private/PostProcessCombineLUTs.usf",
+          "bytes": 14932,
+          "lines": 490,
+          "sha256": "45f3520d41878e79a2c2d7ed1807d86dcfb564744519d137153839c43e5e2f1d"
+        },
+        {
+          "path": "Engine/Shaders/Private/PostProcessTonemap.usf",
+          "bytes": 30535,
+          "lines": 948,
+          "sha256": "1c97b0adef20ed16a9ca47ca8ecc00f4691a9713be01575be979123f9765f109"
+        },
+        {
+          "path": "Engine/Shaders/Private/TonemapCommon.ush",
+          "bytes": 16104,
+          "lines": 477,
+          "sha256": "03efe98fdf5fc7b8f91de4b009c1a8de15e9bd66cbf66f6401ca40bba8d48e78"
+        },
+        {
+          "path": "Engine/Source/Runtime/Renderer/Private/PostProcess/PostProcessCombineLUTs.cpp",
+          "bytes": 19888,
+          "lines": 539,
+          "sha256": "1a6ebb1fe86e478dd01c8042f433652c82a97a1cb9b23c03aa98b21bd895b583"
+        },
+        {
+          "path": "Engine/Source/Runtime/Engine/Private/Scene.cpp",
+          "bytes": 61002,
+          "lines": 1236,
+          "sha256": "378beb10d90dfb22f49973c967f57e19d596bdb1d4fcdfbc87d099a91714f359"
+        },
+        {
+          "path": "Engine/Shaders/Private/GammaCorrectionCommon.ush",
+          "bytes": 5501,
+          "lines": 173,
+          "sha256": "bf08eda9523fbde51a0b2fab3580faae2a1cf176f7b5dc438f38328217ccfb60"
+        },
+        {
+          "path": "Engine/Shaders/Private/PostProcessCommon.ush",
+          "bytes": 7029,
+          "lines": 215,
+          "sha256": "5f7f9242a44a2c838a541cf1b6116dc308fa885c5d46c86df95f23ff0755db2f"
+        },
+        {
+          "path": "Engine/Source/Runtime/Renderer/Private/PostProcess/PostProcessTonemap.cpp",
+          "bytes": 56738,
+          "lines": 1301,
+          "sha256": "27f16b44f7b8372b30eff70f382b0986e2c075793ee98e5fba2f69359871b283"
+        },
+        {
+          "path": "Engine/Source/Runtime/Renderer/Private/PostProcess/PostProcessing.cpp",
+          "bytes": 97295,
+          "lines": 2339,
+          "sha256": "a911b7159455481aba1f21a84f2eccca8fd638b11221211f6be5460725e46772"
+        },
+        {
+          "path": "Engine/Source/Runtime/Renderer/Private/ScenePrivate.h",
+          "bytes": 114490,
+          "lines": 3174,
+          "sha256": "840d203f395a39ffd7e80c8b0a2a6d72bb06b74e14413b24bbcab723b2e26aac"
+        },
+        {
+          "path": "Engine/Source/Runtime/Engine/Private/SceneView.cpp",
+          "bytes": 104414,
+          "lines": 2832,
+          "sha256": "a181adc85ba79858486b87e51ceabba1e65a1ad3ea5cff257c324a245ff39590"
+        },
+        {
+          "path": "Engine/Source/Runtime/Engine/Private/Texture2D.cpp",
+          "bytes": 43291,
+          "lines": 1294,
+          "sha256": "b922460fc777fdf96506fd1828104e57ec1b9efa299cf5d91acf96a94b98a0fc"
+        },
+        {
+          "path": "Engine/Source/Runtime/Engine/Public/FinalPostProcessSettings.h",
+          "bytes": 6149,
+          "lines": 210,
+          "sha256": "faa8979bfa8530174ef8a27855c33c75302038f21255103478c8c1f41fb54a9d"
+        }
+      ]
+    }
+  ]
+}

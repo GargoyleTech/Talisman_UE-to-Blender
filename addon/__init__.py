@@ -3,7 +3,7 @@
 bl_info = {
     "name": "Talisman for Unreal Engine",
     "author": "GargoyleTech",
-    "version": (1, 1, 0),
+    "version": (1, 2, 0),
     "blender": (4, 0, 0),
     "location": "File > Import > Unreal Engine (Talisman); Object > Talisman",
     "description": "Import Unreal Engine meshes, maps and animations into Blender",
@@ -44,7 +44,7 @@ from .formats.mec import importer as mec_importer
 from .formats.mec import material as mec_material
 from .formats.mec import parser as mec_parser
 from .formats.mec import texture_hashes as mec_texture_hashes
-from .formats.ue_map import landscapes, lights, map_import, particles, splines, text_render, timeline_actions, worlds
+from .formats.ue_map import collision, landscapes, lights, map_import, particles, spline_deformation, splines, text_render, timeline_actions, worlds
 from .core.blender import import_cache, mesh_geometry, material_nodes, preferences_storage
 from .core.blender import animation as animation_core
 from .core.blender import collections as scene_collections
@@ -93,10 +93,13 @@ from .formats.unreal_mesh import sequence_bindings as generic_sequence_bindings
 from .formats.unreal_mesh import sequence_import as generic_sequence_import
 from .formats.unreal_mesh import sequences as generic_sequences
 from .ui import menus as ui_menus
+from .formats.ue_map import loading_regions
 from .ui import textures as ui_textures
 from .formats.unreal_package import texture_browser as texture_browser_transport
 from .ui import texture_browser as ui_texture_browser
 from .ui import texture_node as ui_texture_node
+from .core.blender import rebirth_compositor as rebirth_compositor_nodes
+from .ui import lut_node as ui_lut_node
 from .ui import mesh_importer as ui_mesh_importer
 from .ui import map_importer as ui_map_importer
 from .formats.ue_map import streaming as map_streaming
@@ -126,8 +129,10 @@ for _module in (
     package_browser,
     reporting,
     render_settings,
+    collision,
     lights,
     text_render,
+    spline_deformation,
     splines,
     landscapes,
     particles,
@@ -203,11 +208,14 @@ for _module in (
     texture_browser_transport,
     ui_texture_browser,
     ui_texture_node,
+    rebirth_compositor_nodes,
+    ui_lut_node,
     ui_operators,
     ui_mouth_rig,
     ui_ik_rig,
     ui_light_attenuation,
     ui_menus,
+    loading_regions,
 ):
     importlib.reload(_module)
 
@@ -218,6 +226,7 @@ classes = tuple(
         *ui_preferences.CLASSES,
         *ui_texture_browser.CLASSES,
         *ui_texture_node.CLASSES,
+        *ui_lut_node.CLASSES,
         *animations.CLASSES,
         *remake_animations.CLASSES,
         *remake_cutscenes.CLASSES,
@@ -243,6 +252,7 @@ classes = tuple(
         *ui_ik_rig.CLASSES,
         *ui_light_attenuation.CLASSES,
         *ui_menus.CLASSES,
+        *loading_regions.CLASSES,
     )
     if cls is not None
 )
@@ -286,6 +296,7 @@ def register():
         preferences_storage.restore_preferences()
         ui_preferences.ensure_generic_unreal_profiles()
         ui_texture_browser.register()
+        ui_lut_node.register()
         kdi_nodetree.register_add_menu()
         package_browser.register_runtime_properties()
         package_browser.register_shortcuts()
@@ -308,6 +319,7 @@ def unregister():
     if _PREFERENCES_READY:
         preferences_storage.save_preferences()
     _PREFERENCES_READY = False
+    ui_lut_node.unregister()
     ui_texture_browser.unregister()
     generic_profile_test.unregister()
     mec_texture_hashes.unregister()

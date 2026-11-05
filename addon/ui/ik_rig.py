@@ -13,7 +13,7 @@ def _armature(context):
 
 class OBJECT_OT_repair_limb_ik(SQEX_LoggedOperator):
     bl_idname = "object.sqex_repair_limb_ik"
-    bl_label = "Repair Generated Limb IK"
+    bl_label = strings.LABEL_REPAIR_GENERATED_LIMB_IK
     bl_description = strings.SCENE_TOOLS_REPAIR_LIMB_IK_DESCRIPTION
     bl_options = {"REGISTER", "UNDO"}
 
@@ -23,7 +23,7 @@ class OBJECT_OT_repair_limb_ik(SQEX_LoggedOperator):
 
     def execute(self, context):
         count = ik_rig.repair_limb_ik(_armature(context))
-        report(self, {"INFO"}, f"Updated {count} straight limb(s) with persistent IK bend hints")
+        report(self, {"INFO"}, strings.MESSAGE_UPDATED_STRAIGHT_LIMB_S_WITH_PERSISTENT_IK_BEND_HINTS.format(count=(count)))
         return {"FINISHED"}
 
 

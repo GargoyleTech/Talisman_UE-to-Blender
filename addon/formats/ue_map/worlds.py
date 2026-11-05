@@ -168,19 +168,20 @@ def _hex_color_to_blender_rgba(hex_value: str, default=None) -> tuple[float, flo
 
 
 def color_from_ue_linear_or_srgb(color: dict, default=(1.0, 1.0, 1.0, 1.0)) -> tuple[float, float, float, float]:
+    from ...core.blender.colors import ue_linear_to_working
     if not isinstance(color, dict):
-        return default
+        return ue_linear_to_working(default)
 
     hex_color = _hex_color_to_blender_rgba(color.get("Hex", ""), default=None)
     if hex_color is not None:
-        return hex_color
+        return ue_linear_to_working(hex_color)
 
-    return (
+    return ue_linear_to_working((
         _float_or_default(color.get("R", default[0] * 255.0), default[0] * 255.0) / 255.0,
         _float_or_default(color.get("G", default[1] * 255.0), default[1] * 255.0) / 255.0,
         _float_or_default(color.get("B", default[2] * 255.0), default[2] * 255.0) / 255.0,
         _float_or_default(color.get("A", default[3] * 255.0), default[3] * 255.0) / 255.0,
-    )
+    ))
 
 
 def _fog_anisotropy(_fog_props: dict) -> float:
@@ -620,27 +621,27 @@ def _create_or_update_world(
     if world is None:
         world = bpy.data.worlds.new(world_name)
 
-    world["sqex_source_json"] = source_json
+    world["ue_source_json"] = world["sqex_source_json"] = source_json
     if source_asset_path:
-        world["sqex_source_asset_path"] = source_asset_path
+        world["ue_source_asset_path"] = world["sqex_source_asset_path"] = source_asset_path
     if switch_labels:
-        world["sqex_world_sky_switch_labels"] = ", ".join(switch_labels)
+        world["ue_world_sky_switch_labels"] = world["sqex_world_sky_switch_labels"] = ", ".join(switch_labels)
 
     context_a = fog_props.get("ContextA", {}) if isinstance(fog_props, dict) else {}
     if isinstance(context_a, dict):
         albedo = color_from_ue_linear_or_srgb(context_a.get("Albedo", {}))
-        world["sqex_fog_albedo"] = list(albedo)
+        world["ue_fog_albedo"] = world["sqex_fog_albedo"] = list(albedo)
         if isinstance(context_a.get("Albedo"), dict) and context_a["Albedo"].get("Hex"):
-            world["sqex_fog_albedo_hex"] = context_a["Albedo"].get("Hex")
+            world["ue_fog_albedo_hex"] = world["sqex_fog_albedo_hex"] = context_a["Albedo"].get("Hex")
         for key in ("AlbedoBasis", "DensityBasis", "DensityFalloff"):
             if key in context_a:
-                world[f"sqex_fog_{key}"] = _float_or_default(context_a.get(key))
+                world[f"ue_fog_{key}"] = world[f"sqex_fog_{key}"] = _float_or_default(context_a.get(key))
 
     distant_view = fog_props.get("DistantViewEnvironment", {}) if isinstance(fog_props, dict) else {}
     if isinstance(distant_view, dict):
         for key in ("BuildDataId", "AverageBrightness"):
             if key in distant_view:
-                world[f"sqex_distant_view_{key}"] = distant_view.get(key)
+                world[f"ue_distant_view_{key}"] = world[f"sqex_distant_view_{key}"] = distant_view.get(key)
 
     world.use_nodes = True
     nodes = world.node_tree.nodes
@@ -702,7 +703,7 @@ def _finite_fog_extent_from_props(fog_props: dict, location_scale: float) -> flo
 
 def _ensure_cube_mesh(mesh_name: str) -> bpy.types.Mesh:
     mesh = bpy.data.meshes.get(mesh_name)
-    if mesh is not None and mesh.get("sqex_finite_fog_cube_version") == FINITE_FOG_CUBE_VERSION:
+    if mesh is not None and (mesh.get("ue_finite_fog_cube_version") or mesh.get("sqex_finite_fog_cube_version")) == FINITE_FOG_CUBE_VERSION:
         return mesh
 
     if mesh is None:
@@ -731,7 +732,7 @@ def _ensure_cube_mesh(mesh_name: str) -> bpy.types.Mesh:
     mesh.from_pydata(verts, [], faces)
     mesh.validate()
     mesh.update()
-    mesh["sqex_finite_fog_cube_version"] = FINITE_FOG_CUBE_VERSION
+    mesh["ue_finite_fog_cube_version"] = mesh["sqex_finite_fog_cube_version"] = FINITE_FOG_CUBE_VERSION
     return mesh
 
 
@@ -794,18 +795,18 @@ def _ensure_fog_volume_material(
     if volume_socket is not None and volume_output is not None:
         links.new(volume_output, volume_socket)
 
-    mat["sqex_fog_density_basis"] = density
-    mat["sqex_fog_albedo"] = list(albedo)
-    mat["sqex_fog_anisotropy"] = anisotropy
+    mat["ue_fog_density_basis"] = mat["sqex_fog_density_basis"] = density
+    mat["ue_fog_albedo"] = mat["sqex_fog_albedo"] = list(albedo)
+    mat["ue_fog_anisotropy"] = mat["sqex_fog_anisotropy"] = anisotropy
     if isinstance(light, dict) and "Modulator" in light:
-        mat["sqex_fog_light_modulator"] = _float_or_default(light.get("Modulator", 0.0))
+        mat["ue_fog_light_modulator"] = mat["sqex_fog_light_modulator"] = _float_or_default(light.get("Modulator", 0.0))
     if isinstance(context_a, dict):
         albedo_prop = context_a.get("Albedo", {})
         if isinstance(albedo_prop, dict) and albedo_prop.get("Hex"):
-            mat["sqex_fog_albedo_hex"] = str(albedo_prop.get("Hex"))
+            mat["ue_fog_albedo_hex"] = mat["sqex_fog_albedo_hex"] = str(albedo_prop.get("Hex"))
         for key in ("AlbedoBasis", "DensityFalloff"):
             if key in context_a:
-                mat[f"sqex_fog_{key}"] = _float_or_default(context_a.get(key))
+                mat[f"ue_fog_{key}"] = mat[f"sqex_fog_{key}"] = _float_or_default(context_a.get(key))
 
     return mat
 
@@ -858,10 +859,10 @@ def create_finite_fog_volume_from_level_data(
     obj.data.materials.append(mat)
     obj.color = mat.diffuse_color
 
-    obj["sqex_source_json"] = filepath
-    obj["sqex_fog_volume_extent"] = extent
-    obj["sqex_fog_volume_extent_units"] = "Blender units"
-    obj["sqex_note"] = "Bounded volume approximation; Blender World volume is infinite."
+    obj["ue_source_json"] = obj["sqex_source_json"] = filepath
+    obj["ue_fog_volume_extent"] = obj["sqex_fog_volume_extent"] = extent
+    obj["ue_fog_volume_extent_units"] = obj["sqex_fog_volume_extent_units"] = "Blender units"
+    obj["ue_note"] = obj["sqex_note"] = "Bounded volume approximation; Blender World volume is infinite."
 
     if fog_collection.objects.get(obj.name) is None:
         try:
@@ -1024,8 +1025,8 @@ def create_reflection_capture_probes(
         # adjustment, rather than silently applying an incompatible transform.
         capture_offset = props.get("CaptureOffset")
         if component_type == "BoxReflectionCaptureComponent":
-            probe_obj["sqex_reflection_capture_type"] = "box"
-            probe_obj["sqex_capture_offset_unapplied"] = True
+            probe_obj["ue_reflection_capture_type"] = probe_obj["sqex_reflection_capture_type"] = "box"
+            probe_obj["ue_capture_offset_unapplied"] = probe_obj["sqex_capture_offset_unapplied"] = True
             if probe_data is not None:
                 # Blender's probe object remains a sphere/cubemap probe, but
                 # its influence region can be box-shaped in Eevee.
@@ -1046,17 +1047,17 @@ def create_reflection_capture_probes(
         probe_obj["ue_influence_radius"] = influence_radius
         probe_obj["source_type"] = component_type
         probe_obj["ue_influence_radius_units"] = "centimeters"
-        probe_obj["sqex_source_json"] = filepath
+        probe_obj["ue_source_json"] = probe_obj["sqex_source_json"] = filepath
         if outer_name:
-            probe_obj["sqex_reflection_capture_actor"] = outer_name
+            probe_obj["ue_reflection_capture_actor"] = probe_obj["sqex_reflection_capture_actor"] = outer_name
         if props.get("MapBuildDataId"):
-            probe_obj["sqex_map_build_data_id"] = props.get("MapBuildDataId")
+            probe_obj["ue_map_build_data_id"] = probe_obj["sqex_map_build_data_id"] = props.get("MapBuildDataId")
         if "MaxValueRGBM" in props:
-            probe_obj["sqex_max_value_rgbm"] = _float_or_default(props.get("MaxValueRGBM"))
+            probe_obj["ue_max_value_rgbm"] = probe_obj["sqex_max_value_rgbm"] = _float_or_default(props.get("MaxValueRGBM"))
 
         if probe_data is not None:
             probe_data["ue_influence_radius"] = influence_radius
-            probe_data["sqex_source_json"] = filepath
+            probe_data["ue_source_json"] = probe_data["sqex_source_json"] = filepath
             _set_probe_radius(probe_data, influence_radius * location_scale)
 
         probes_collection.objects.link(probe_obj)

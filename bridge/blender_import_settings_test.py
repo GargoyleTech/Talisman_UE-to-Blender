@@ -52,6 +52,7 @@ def alternative(operator, name):
 
 
 expected = {}
+stored_keys = set()
 phase = "save"
 
 
@@ -68,7 +69,9 @@ def exercise(self, context):
         expected[self.bl_idname] = {name: plain(getattr(self, name)) for name in self._persisted_props}
         self.cancel(context)
         assert context.preferences.is_dirty, self.bl_idname
-        stored = json.loads(prefs.last_import_settings_json)[self.bl_idname]
+        settings_key = getattr(self, "_settings_idname", self.bl_idname)
+        stored_keys.add(settings_key)
+        stored = json.loads(prefs.last_import_settings_json)[settings_key]
         assert stored == expected[self.bl_idname]
         assert not {"virtual_path", "filepath", "files", "start_frame", "binding_overrides"} & stored.keys()
     else:
@@ -102,7 +105,34 @@ for cls in classes:
             cls.execute = own_execute
         bpy.utils.register_class(cls)
 
-assert len(json.loads(prefs.last_import_settings_json)) == len(classes)
+assert len(json.loads(prefs.last_import_settings_json)) == len(stored_keys)
+
+# The neutral UMAP operator shares the legacy operator's saved choices.
+cls = addon.generic_unreal_importer.UE_OT_import_generic_unreal_umap
+own_execute = cls.__dict__.get("execute")
+legacy_key = "IMPORT_SCENE_OT_sqex_generic_unreal_umap"
+prefs.last_import_settings_json = json.dumps({legacy_key: {"path_filter": "legacy map choice"}})
+
+def legacy_map_settings(self, context):
+    self._load_last_import_settings(context)
+    assert self.path_filter == "legacy map choice"
+    self.path_filter = "updated map choice"
+    self._save_last_import_settings(context)
+    assert json.loads(prefs.last_import_settings_json)[legacy_key]["path_filter"] == "updated map choice"
+    return {"FINISHED"}
+
+bpy.utils.unregister_class(cls)
+cls.execute = legacy_map_settings
+bpy.utils.register_class(cls)
+try:
+    assert bpy.ops.import_scene.ue_generic_unreal_umap() == {"FINISHED"}
+finally:
+    bpy.utils.unregister_class(cls)
+    if own_execute is None:
+        del cls.execute
+    else:
+        cls.execute = own_execute
+    bpy.utils.register_class(cls)
 
 # One stale enum value must not discard all the other remembered options.
 cls = addon.game_packages.FF7R_REBIRTH_OT_import_skeletal_mesh_game_packages

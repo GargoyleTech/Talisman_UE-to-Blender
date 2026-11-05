@@ -21,7 +21,7 @@ from ..unreal_package.importer import (
 )
 from ..unreal_package.indexing import validate_mesh_index, mesh_index_failure_count, UnreadableMeshPackagesError
 from ..ue_map.package_importer import (
-    MAP_OPTION_NAMES, map_properties, PackageMapOperator, MapBrowserState,
+    MAP_OPTION_NAMES, map_properties, component_options, PackageMapOperator, MapBrowserState,
     PackageMapSource, make_package_map_importer,
 )
 from ..ue_map.streaming import StreamingMapQueue
@@ -33,9 +33,9 @@ _VERSIONS_LOADED = False  # Keep dynamic RNA enum strings alive for Blender.
 _PROFILE_ITEMS = []
 _INDEX = {}
 _BROWSERS = {
-    "STATIC": package_browser.make_state("Unreal StaticMesh assets"),
-    "SKELETAL": package_browser.make_state("Unreal SkeletalMesh assets", file_icon="ARMATURE_DATA"),
-    "UMAP": package_browser.make_state("Unreal UMAP assets", file_icon="FILE"),
+    "STATIC": package_browser.make_state(strings.LABEL_UNREAL_STATICMESH_ASSETS),
+    "SKELETAL": package_browser.make_state(strings.LABEL_UNREAL_SKELETALMESH_ASSETS, file_icon="ARMATURE_DATA"),
+    "UMAP": package_browser.make_state(strings.LABEL_UNREAL_UMAP_ASSETS, file_icon="FILE"),
 }
 _CONFIG_PROPS = ("cue4parse_profile", "path_filter", "mesh_kind")
 
@@ -66,7 +66,7 @@ def _profiles(context):
 
     preferences = _preferences(context)
     if preferences is None:
-        raise RuntimeError("The add-on preferences are unavailable.")
+        raise RuntimeError(strings.MESSAGE_THE_ADD_ON_PREFERENCES_ARE_UNAVAILABLE)
     return preferences, ensure_generic_unreal_profiles(preferences)
 
 
@@ -82,15 +82,40 @@ def _profile_items(_operator, context):
     _PROFILE_ITEMS = [
         (
             profile.profile_id,
-            profile.name or "Unnamed CUE4Parse Profile",
+            profile.name or strings.LABEL_UNNAMED_CUE4PARSE_PROFILE,
             strings.GENERIC_PROFILE_SETTINGS,
             index,
         )
         for index, profile in enumerate(profiles)
-    ] or [("", "No CUE4Parse Profiles", strings.GENERIC_ADD_PROFILE, 0)]
+    ] or [("", strings.LABEL_NO_CUE4PARSE_PROFILES, strings.GENERIC_ADD_PROFILE, 0)]
     # Keep the original enum numbers so sorting cannot change saved selections.
     _PROFILE_ITEMS.sort(key=lambda item: (item[1].casefold(), item[0]))
     return _PROFILE_ITEMS
+
+
+class SQEX_MT_generic_unreal_profiles(bpy.types.Menu):
+    bl_idname = "SQEX_MT_generic_unreal_profiles"
+    bl_label = strings.LABEL_CUE4PARSE_PROFILE
+
+    def draw(self, context):
+        operator = getattr(context, "sqex_unreal_profile_target", None)
+        if operator is None:
+            return
+        _preferences, profiles = _profiles(context)
+        configured = {profile.profile_id: bool(profile.game_path.strip()) for profile in profiles}
+        for profile_id, label, _description, _number in _profile_items(operator, context):
+            row = self.layout.row()
+            row.enabled = configured.get(profile_id, False)
+            row.prop_enum(operator, "cue4parse_profile", profile_id, text=label)
+
+
+def _draw_profile_selector(layout, context, operator):
+    label = next((item[1] for item in _profile_items(operator, context)
+                  if item[0] == operator.cue4parse_profile), strings.LABEL_CHOOSE_A_GAME_PROFILE)
+    row = layout.row()
+    row.label(text=strings.LABEL_CUE4PARSE_PROFILE)
+    row.context_pointer_set("sqex_unreal_profile_target", operator)
+    row.menu(SQEX_MT_generic_unreal_profiles.bl_idname, text=label)
 
 
 def _selected_profile(context, operator):
@@ -100,25 +125,25 @@ def _selected_profile(context, operator):
             return profile
     if profiles:
         return profiles[0]
-    raise ValueError("Add a CUE4Parse game profile in the add-on preferences.")
+    raise ValueError(strings.MESSAGE_ADD_A_CUE4PARSE_GAME_PROFILE_IN_THE_ADD_ON_PREFERENCES)
 
 
 def _configuration_properties():
     return {
         "cue4parse_profile": bpy.props.EnumProperty(
-            name="CUE4Parse Profile",
+            name=strings.LABEL_CUE4PARSE_PROFILE,
             items=_profile_items,
             default=0,
             description=strings.GENERIC_IMPORT_CUE4PARSE_PROFILE,
         ),
         "path_filter": bpy.props.StringProperty(
-            name="Index Path Filter",
+            name=strings.LABEL_INDEX_PATH_FILTER,
             description=strings.GENERIC_IMPORT_PATH_FILTER,
         ),
-        "mesh_kind": bpy.props.EnumProperty(name="Asset Type", items=(
-            ("STATIC", "StaticMesh", strings.GENERIC_IMPORT_MESH_KIND_STATIC),
-            ("SKELETAL", "SkeletalMesh", strings.GENERIC_IMPORT_MESH_KIND_SKELETAL),
-            ("UMAP", "UMAP", strings.GENERIC_IMPORT_MESH_KIND_UMAP),
+        "mesh_kind": bpy.props.EnumProperty(name=strings.LABEL_ASSET_TYPE, items=(
+            ("STATIC", strings.LABEL_STATICMESH, strings.GENERIC_IMPORT_MESH_KIND_STATIC),
+            ("SKELETAL", strings.LABEL_SKELETALMESH, strings.GENERIC_IMPORT_MESH_KIND_SKELETAL),
+            ("UMAP", strings.LABEL_UMAP, strings.GENERIC_IMPORT_MESH_KIND_UMAP),
         )),
     }
 
@@ -136,14 +161,14 @@ def _paths(context, operator, *, validate=True):
     if not validate:
         return paths
     if not paths.install_root or not os.path.isdir(paths.install_root):
-        raise ValueError("Choose a valid game or package folder.")
-    for label, path in (("Oodle library", paths.oodle_dll), ("Mappings file", paths.usmap_path)):
+        raise ValueError(strings.MESSAGE_CHOOSE_A_VALID_GAME_OR_PACKAGE_FOLDER)
+    for label, path in ((strings.LABEL_OODLE_LIBRARY, paths.oodle_dll), (strings.LABEL_MAPPINGS_FILE, paths.usmap_path)):
         if path and not os.path.isfile(path):
-            raise ValueError(f"{label} does not exist: {path}")
+            raise ValueError(strings.MESSAGE_DOES_NOT_EXIST.format(label=(label), path=(path)))
     if paths.aes_key:
         key = paths.aes_key.removeprefix("0x").removeprefix("0X")
         if len(key) != 64 or any(char not in "0123456789abcdefABCDEF" for char in key):
-            raise ValueError("The AES key must contain 64 hexadecimal digits (optionally prefixed with 0x).")
+            raise ValueError(strings.MESSAGE_THE_AES_KEY_MUST_CONTAIN_64_HEXADECIMAL_DIGITS_OPTIONALLY_PREF)
     return paths
 
 
@@ -218,7 +243,7 @@ def _mesh_paths(index, kind):
 
 class SQEX_OT_index_generic_unreal(SQEX_LoggedOperator):
     bl_idname = "wm.sqex_index_generic_unreal"
-    bl_label = "Load / Refresh Asset List"
+    bl_label = strings.LABEL_LOAD_REFRESH_ASSET_LIST
     bl_description = strings.GENERIC_INDEX_DESCRIPTION
     bl_options = {"INTERNAL"}
 
@@ -255,7 +280,7 @@ class SQEX_OT_index_generic_unreal(SQEX_LoggedOperator):
                     f"{len(index.get('skeletalMeshes') or []):,} SkeletalMesh assets; {failures:,} packages unreadable.")
             report(self, {"WARNING"} if failures or index.get("warnings") else {"INFO"}, note)
         except Exception as exc:
-            report(self, {"ERROR"}, f"Unreal package indexing failed: {exc}")
+            report(self, {"ERROR"}, strings.MESSAGE_UNREAL_PACKAGE_INDEXING_FAILED.format(exc=(exc)))
             return {"CANCELLED"}
         return {"FINISHED"}
 
@@ -265,9 +290,9 @@ SQEX_OT_index_generic_unreal.__annotations__ = _configuration_properties()
 
 def _draw_generic_configuration(self, context, layout):
     config = layout.box()
-    config.prop(self, "cue4parse_profile")
+    _draw_profile_selector(config, context, self)
     config.label(
-        text="Edit game paths, mappings, AES keys, and the shared Oodle DLL in Add-on Preferences.",
+        text=strings.LABEL_EDIT_GAME_PATHS_MAPPINGS_AES_KEYS_AND_THE_SHARED_OODLE_DLL_IN,
         icon="PREFERENCES",
     )
     config.prop(self, "path_filter")
@@ -281,7 +306,7 @@ def _execute_meshes(self, context):
                 and self.bind_active_armature and not self.build_skeleton else None)
     if self.mesh_kind == "SKELETAL" and self.bind_active_armature and not self.build_skeleton:
         if armature is None or armature.type != "ARMATURE":
-            report(self, {"ERROR"}, "Select an armature to bind, or enable Build Armature.")
+            report(self, {"ERROR"}, strings.MESSAGE_SELECT_AN_ARMATURE_TO_BIND_OR_ENABLE_BUILD_ARMATURE)
             return {"CANCELLED"}
     try:
         paths = _paths(context, self)
@@ -291,16 +316,17 @@ def _execute_meshes(self, context):
         else:
             index = _current_index(context, self)
             if index is None:
-                raise ValueError("Load the asset list using the current mount settings first.")
+                raise ValueError(strings.MESSAGE_LOAD_THE_ASSET_LIST_USING_THE_CURRENT_MOUNT_SETTINGS_FIRST)
             virtual_paths = package_browser.selected_paths(context, _BROWSERS[self.mesh_kind])
         if not virtual_paths:
-            raise ValueError("Select at least one asset in the package browser.")
+            raise ValueError(strings.MESSAGE_SELECT_AT_LEAST_ONE_ASSET_IN_THE_PACKAGE_BROWSER)
         imported = 0
         failures = []
         with session.GenericSession(
             paths,
             game_version,
             pbr_mapping=_pbr_mapping(context, self),
+            prune_material_textures=_selected_profile(context, self).prune_material_textures,
             hidden_object_patterns=_hidden_object_patterns(context, self),
             **nanite_options(self),
         ) as mounted:
@@ -345,7 +371,7 @@ def _execute_meshes(self, context):
                                     skeleton, set(payload.get("boneNames") or []))
                             bones = _bones_from_gargoyle(skeleton)
                             if not bones:
-                                raise ValueError("The mesh contains no readable reference skeleton.")
+                                raise ValueError(strings.MESSAGE_THE_MESH_CONTAINS_NO_READABLE_REFERENCE_SKELETON)
                             new_armature = build_armature_from_bones(
                                 context, payload.get("name") or "UnrealArmature", bones,
                                 (skeleton.get("sockets") or []) if self.attachment_sockets != meshes.ATTACHMENT_SOCKETS_NONE else [],
@@ -382,20 +408,19 @@ def _execute_meshes(self, context):
                         bpy.data.objects.remove(new_armature, do_unlink=True)
                         if data.users == 0:
                             bpy.data.armatures.remove(data)
-                    failures.append(f"{virtual_path}: {exc}")
+                    failures.append(strings.MESSAGE_TEXT_BB983DB7.format(virtual_path=(virtual_path), exc=(exc)))
                     print(f"[Unreal import ERROR] {failures[-1]}")
             texture_failures = mounted.failed
             material_failures = mounted.failed_materials
             geometry_note = mounted.geometry_summary() if self.mesh_kind == "STATIC" else ""
             nanite_fallbacks = len(mounted.nanite_fallbacks)
         if not imported:
-            raise RuntimeError(failures[0] if failures else "No assets were imported.")
+            raise RuntimeError(failures[0] if failures else strings.MESSAGE_NO_ASSETS_WERE_IMPORTED)
     except Exception as exc:
-        report(self, {"ERROR"}, f"Unreal import failed: {exc}")
+        report(self, {"ERROR"}, strings.MESSAGE_UNREAL_IMPORT_FAILED.format(exc=(exc)))
         return {"CANCELLED"}
     report(self, {"WARNING"} if failures or texture_failures or material_failures or nanite_fallbacks else {"INFO"},
-           f"Imported {imported:,} Unreal mesh(es); {len(failures):,} asset failures, "
-           f"{texture_failures:,} unavailable textures, {material_failures:,} unreadable materials. {geometry_note} See console for details.")
+           strings.MESSAGE_IMPORTED_UNREAL_MESH_ES_ASSET_FAILURES_UNAVAILABLE_TEXTURES_UN.format(imported=(imported), count=(len(failures)), texture_failures=(texture_failures), material_failures=(material_failures), geometry_note=(geometry_note)))
     return {"FINISHED"}
 
 
@@ -403,7 +428,7 @@ def _generic_import_defaults(operator, context):
     _load_versions()
     _preferences, profiles = _profiles(context)
     if not profiles:
-        raise ValueError("Add a CUE4Parse game profile in the add-on preferences.")
+        raise ValueError(strings.MESSAGE_ADD_A_CUE4PARSE_GAME_PROFILE_IN_THE_ADD_ON_PREFERENCES)
 
 
 def _generic_browser_state(operator, context, *, refresh=False):
@@ -416,11 +441,9 @@ def _generic_browser_state(operator, context, *, refresh=False):
     messages = []
     if index is not None:
         info = index.get("mount") or {}
-        messages.append((f"{info.get('mountedVfsCount', 0):,} containers mounted; "
-                         f"{info.get('unloadedVfsCount', 0):,} unavailable; "
-                         f"{index.get('failures', 0):,} packages unreadable.", "INFO"))
+        messages.append((strings.MESSAGE_CONTAINERS_MOUNTED_UNAVAILABLE_PACKAGES_UNREADABLE.format(value=(info.get('mountedVfsCount', 0)), value_2=(info.get('unloadedVfsCount', 0)), value_3=(index.get('failures', 0))), "INFO"))
         if index.get("warnings"):
-            messages.append(("Some asset registries were unreadable. See console for details.", "ERROR"))
+            messages.append((strings.MESSAGE_SOME_ASSET_REGISTRIES_WERE_UNREADABLE_SEE_CONSOLE_FOR_DETAILS, "ERROR"))
     return MeshBrowserState(_BROWSERS[operator.mesh_kind], paths,
                            key=(_index_key(context, operator), id(index), len(paths)),
                            ready=index is not None, messages=tuple(messages))
@@ -430,21 +453,25 @@ def _execute_package_umaps(operator, context):
     paths = _paths(context, operator)
     index = _current_index(context, operator)
     if not operator.virtual_path.strip() and index is None:
-        raise ValueError("Load the asset list using the current mount settings first.")
+        raise ValueError(strings.MESSAGE_LOAD_THE_ASSET_LIST_USING_THE_CURRENT_MOUNT_SETTINGS_FIRST)
     virtual_paths = ([operator.virtual_path.strip()] if operator.virtual_path.strip() else
                      package_browser.selected_paths(context, _BROWSERS["UMAP"]))
     if not virtual_paths:
-        raise ValueError("Select at least one UMAP in the package browser.")
+        raise ValueError(strings.MESSAGE_SELECT_AT_LEAST_ONE_UMAP_IN_THE_PACKAGE_BROWSER)
     imported = created_total = 0
     failures = []
     missing_assets = set()
+    decal_batch = []
     with session.GenericSession(
         paths, _game_version(context, operator), pbr_mapping=_pbr_mapping(context, operator),
+        prune_material_textures=_selected_profile(context, operator).prune_material_textures,
         hidden_object_patterns=_hidden_object_patterns(context, operator),
         import_textures=operator.import_textures, **texture_options(operator),
         **nanite_options(operator),
     ) as mounted:
         mounted.profile_id = operator.cue4parse_profile
+        from ..ue_map.loading_regions import validate_source
+        validate_source(operator, mounted)
         assets = maps.MapAssets(context, mounted, operator.scale_factor,
                                 offset_opposite_faces=operator.offset_opposite_faces)
         indexed_paths = (index or {}).get("umaps") or []
@@ -455,7 +482,7 @@ def _execute_package_umaps(operator, context):
         for virtual_path in queue.paths:
             try:
                 actor_payload = mounted.umap_actors(virtual_path)
-                if operator.recursive_import:
+                if operator.recursive_import and not operator.defer_streaming_maps:
                     queue.extend(actor_payload.get("actors") or [])
                 created, missing = maps.import_map(
                     context, mounted, assets, virtual_path, import_models=operator.import_models,
@@ -466,25 +493,31 @@ def _execute_package_umaps(operator, context):
                     import_spot_lights=operator.import_spot_lights, actor_payload=actor_payload,
                     import_rect_lights=operator.import_rect_lights,
                     import_directional_lights=operator.import_directional_lights,
+                    import_skylights=operator.import_skylights,
+                    import_height_fog=operator.import_height_fog,
+                    decal_batch=decal_batch,
                     bake_light_parameters=operator.bake_light_parameters,
-                    import_splines=operator.import_splines,
+                    import_splines=operator.import_models and operator.import_splines,
                     **landscape_options(operator),
+                    **component_options(operator),
                 )
                 created_total += created
+                from ..ue_map.loading_regions import create_regions
+                created_total += create_regions(context, operator, mounted, queue, virtual_path, actor_payload.get("actors") or [])
                 missing_assets.update(missing)
                 imported += 1
             except Exception as exc:
-                failures.append(f"{virtual_path}: {exc}")
+                failures.append(strings.MESSAGE_TEXT_BB983DB7.format(virtual_path=(virtual_path), exc=(exc)))
                 print(f"[Unreal UMAP import ERROR] {failures[-1]}")
+        from ..ue_map.decals import project_decals
+        project_decals(decal_batch)
         texture_failures, material_failures = mounted.failed, mounted.failed_materials
         geometry_note = mounted.geometry_summary()
         nanite_fallbacks = len(mounted.nanite_fallbacks)
     if not imported:
-        raise RuntimeError(failures[0] if failures else "No maps were imported.")
+        raise RuntimeError(failures[0] if failures else strings.MESSAGE_NO_MAPS_WERE_IMPORTED)
     report(operator, {"WARNING"} if failures or texture_failures or material_failures or missing_assets or nanite_fallbacks else {"INFO"},
-           f"Imported {imported:,} Unreal UMAP(s), {created_total:,} placements, "
-           f"{len(missing_assets):,} missing mesh assets; {len(failures):,} asset failures, "
-           f"{texture_failures:,} unavailable textures, {material_failures:,} unreadable materials. {geometry_note} See console for details.")
+           strings.MESSAGE_IMPORTED_UNREAL_UMAP_S_PLACEMENTS_MISSING_MESH_ASSETS_ASSET_FA.format(imported=(imported), created_total=(created_total), count=(len(missing_assets)), count_2=(len(failures)), texture_failures=(texture_failures), material_failures=(material_failures), geometry_note=(geometry_note)))
     return {"FINISHED"}
 
 
@@ -493,15 +526,15 @@ _GENERIC_MESH_DEFAULTS = {
     "attachment_sockets": meshes.ATTACHMENT_SOCKETS_NONE,
 }
 _GENERIC_STATIC_SOURCE = PackageMeshSource(
-    "Generic Unreal", _generic_browser_state, _execute_meshes,
+    strings.LABEL_GENERIC_UNREAL, _generic_browser_state, _execute_meshes,
     defaults=_generic_import_defaults, configure=_draw_generic_configuration,
-    material_summary="Materials use the selected profile's texture mappings.",
+    material_summary=strings.MESSAGE_MATERIALS_USE_THE_SELECTED_PROFILE_S_TEXTURE_MAPPINGS,
 )
 _GENERIC_SKELETAL_SOURCE = PackageMeshSource(
-    "Generic Unreal", _generic_browser_state, _execute_meshes,
+    strings.LABEL_GENERIC_UNREAL, _generic_browser_state, _execute_meshes,
     defaults=_generic_import_defaults, configure=_draw_generic_configuration,
     property_defaults=_GENERIC_MESH_DEFAULTS,
-    material_summary="Materials use the selected profile's texture mappings.",
+    material_summary=strings.MESSAGE_MATERIALS_USE_THE_SELECTED_PROFILE_S_TEXTURE_MAPPINGS,
 )
 _generic_mesh_configuration = _configuration_properties()
 _generic_mesh_configuration.pop("mesh_kind")
@@ -523,7 +556,7 @@ SQEX_OT_import_generic_unreal_skeletal_mesh = make_package_mesh_importer(
 
 
 _GENERIC_UMAP_SOURCE = PackageMapSource(
-    "Generic Unreal", _generic_browser_state, _execute_package_umaps,
+    strings.LABEL_GENERIC_UNREAL, _generic_browser_state, _execute_package_umaps,
     defaults=_generic_import_defaults, configure=_draw_generic_configuration,
     show_nanite=lambda operator, context: not _game_version(context, operator).removeprefix("GAME_").startswith("UE4"),
 )
@@ -538,18 +571,29 @@ SQEX_OT_import_generic_unreal_umap = make_package_map_importer(
 )
 
 
+# Keep the original operator registered for existing scripts and saved shortcuts.
+UE_OT_import_generic_unreal_umap = make_package_map_importer(
+    class_name="UE_OT_import_generic_unreal_umap",
+    bl_idname="import_scene.ue_generic_unreal_umap", module_name=__name__,
+    source=_GENERIC_UMAP_SOURCE, configuration_properties=_generic_map_configuration,
+    persisted_configuration=("cue4parse_profile", "path_filter", *NANITE_OPTION_NAMES),
+)
+
+UE_OT_import_generic_unreal_umap._settings_idname = "IMPORT_SCENE_OT_sqex_generic_unreal_umap"
+
+
 def _importer_for_kind(kind):
     return {
         "STATIC": SQEX_OT_import_generic_unreal_static_mesh,
         "SKELETAL": SQEX_OT_import_generic_unreal_skeletal_mesh,
-        "UMAP": SQEX_OT_import_generic_unreal_umap,
+        "UMAP": UE_OT_import_generic_unreal_umap,
     }[kind]
 
 
 class SQEX_OT_import_generic_unreal_mesh(SQEX_LoggedOperator):
     """Keep the former operator ID working through the shared operators."""
     bl_idname = "import_scene.sqex_generic_unreal_mesh"
-    bl_label = "Generic Unreal Import (Legacy)"
+    bl_label = strings.LABEL_GENERIC_UNREAL_IMPORT_LEGACY
     _map_source = _GENERIC_UMAP_SOURCE
     _massive_environment = False
     bl_options = {"REGISTER", "UNDO", "INTERNAL"}
@@ -587,15 +631,17 @@ SQEX_OT_import_generic_unreal_mesh.__annotations__ = {
     **mesh_properties("SKELETAL", defaults=_GENERIC_MESH_DEFAULTS),
     **_configuration_properties(), **map_properties(), **nanite_properties(),
     "import_splines": bpy.props.BoolProperty(
-        name="Import splines", default=True, description=strings.MAP_IMPORT_SPLINES),
-    "import_lights": bpy.props.BoolProperty(name="Import Lights", default=True, options={"HIDDEN"}),
+        name=strings.LABEL_IMPORT_SPLINES, default=True, description=strings.MAP_IMPORT_SPLINES),
+    "import_lights": bpy.props.BoolProperty(name=strings.LABEL_IMPORT_LIGHTS, default=True, options={"HIDDEN"}),
 }
 
 
 CLASSES = (
+    SQEX_MT_generic_unreal_profiles,
     SQEX_OT_index_generic_unreal,
     SQEX_OT_import_generic_unreal_static_mesh,
     SQEX_OT_import_generic_unreal_skeletal_mesh,
     SQEX_OT_import_generic_unreal_umap,
+    UE_OT_import_generic_unreal_umap,
     SQEX_OT_import_generic_unreal_mesh,
 )

@@ -1,5 +1,7 @@
 """Blender backend for unsimulated Niagara mesh/material resources only."""
 
+from ...language import strings
+
 from dataclasses import dataclass
 import json
 from pathlib import PurePosixPath
@@ -44,7 +46,7 @@ def import_mesh_resources(context, package, session, *, profile, scale_factor=0.
                 if key not in meshes:
                     virtual_path = _game_asset_path_to_virtual_uasset(resource.mesh_path, profile=profile)
                     if not virtual_path:
-                        raise ValueError(f"Unsupported mesh reference: {resource.mesh_path}")
+                        raise ValueError(strings.MESSAGE_UNSUPPORTED_MESH_REFERENCE.format(mesh_path=(resource.mesh_path)))
                     mesh = import_static_mesh_datablock(
                         context, session.static_mesh(virtual_path), virtual_path,
                         scale_factor=scale_factor, material_session=session,

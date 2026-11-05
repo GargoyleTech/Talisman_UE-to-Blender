@@ -8,6 +8,8 @@ for the coordinate conversion and why it differs from the one in
 
 from __future__ import annotations
 
+from ...language import strings
+
 import json
 import math
 from typing import Any
@@ -228,7 +230,7 @@ def build_armature_from_bones(
     """
 
     if not bones:
-        raise ValueError("No bones to import.")
+        raise ValueError(strings.MESSAGE_NO_BONES_TO_IMPORT)
 
     armature_data = bpy.data.armatures.new(f"{name}_Skeleton")
     armature_obj = bpy.data.objects.new(name, armature_data)

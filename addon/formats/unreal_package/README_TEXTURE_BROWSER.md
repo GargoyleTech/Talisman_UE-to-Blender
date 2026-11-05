@@ -1,5 +1,7 @@
 # Unreal Engine Texture
 
+For compositor VolumeTextures, see [Unreal Engine compositor nodes](README_COMPOSITOR_LUT.md).
+
 In the **Shader Editor**, choose **Add > Texture > Unreal Engine Texture**.
 The node samples a packed Blender image through an internal native Image Texture
 node, with Vector input and Color/Alpha outputs. An unconnected Vector uses the

@@ -1,5 +1,7 @@
 """Typed foliage transport and bulk transforms, with exact mathutils fallback for shear."""
 
+from ...language import strings
+
 from pathlib import Path
 
 import numpy as np
@@ -23,22 +25,22 @@ def load_map_instances(payload, output_root):
         if (info.get("version") != 1 or info.get("dtype") != "<f4" or not isinstance(shape, list)
                 or len(shape) != 2 or any(type(size) is not int for size in shape) or shape[1] != 10
                 or not 0 < shape[0] <= 2**31 - 1):
-            raise ValueError("Invalid foliage instance stream descriptor.")
+            raise ValueError(strings.MESSAGE_INVALID_FOLIAGE_INSTANCE_STREAM_DESCRIPTOR)
         name, offset = info.get("file"), info.get("byteOffset", 0)
         if not isinstance(name, str) or type(offset) is not int or offset < 0 or offset % 40:
-            raise ValueError("Invalid foliage instance stream range.")
+            raise ValueError(strings.MESSAGE_INVALID_FOLIAGE_INSTANCE_STREAM_RANGE)
         if name not in streams:
             path = (root / name).resolve()
             if path.parent != root or path.suffix != ".bin" or path.stat().st_size % 40:
-                raise ValueError("Invalid or incomplete foliage instance stream.")
+                raise ValueError(strings.MESSAGE_INVALID_OR_INCOMPLETE_FOLIAGE_INSTANCE_STREAM)
             values = np.fromfile(path, dtype="<f4")
             if not np.isfinite(values).all():
-                raise ValueError("Non-finite foliage instance transform.")
+                raise ValueError(strings.MESSAGE_NON_FINITE_FOLIAGE_INSTANCE_TRANSFORM)
             streams[name] = values
         values = streams[name]
         start, end = offset // 4, offset // 4 + shape[0] * 10
         if end > len(values) or ("byteOffset" not in info and end != len(values)):
-            raise ValueError("Incomplete foliage instance stream range.")
+            raise ValueError(strings.MESSAGE_INCOMPLETE_FOLIAGE_INSTANCE_STREAM_RANGE)
         props["PerInstanceSMData"] = values[start:end].reshape(shape)
     return payload
 
@@ -53,7 +55,7 @@ def _number(value, default):
 def transform_rows(transforms):
     if isinstance(transforms, np.ndarray):
         if transforms.ndim != 2 or transforms.shape[1] != 10:
-            raise ValueError("Invalid foliage transform array.")
+            raise ValueError(strings.MESSAGE_INVALID_FOLIAGE_TRANSFORM_ARRAY)
         return transforms
     rows = []
     for transform in transforms:

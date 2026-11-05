@@ -119,14 +119,14 @@ class SQEX_KDI_Socket(bpy.types.NodeSocket):
     bl_idname = SOCKET_TYPE
     bl_label = "KDI Port"
 
-    coefficient: bpy.props.FloatProperty(name="Coef", default=1.0)
+    coefficient: bpy.props.FloatProperty(name=strings.LABEL_COEF, default=1.0)
 
     def draw(self, _context, layout, _node, text):
         # The wire's unit-conversion Coef belongs to the edge; surfacing it on the
         # input side is where it is actually applied, and a non-unit value is
         # exactly the sort of thing worth spotting at a glance.
         if not self.is_output and self.coefficient not in (1.0, 0.0):
-            layout.label(text=f"{text}  x{self.coefficient:g}")
+            layout.label(text=strings.LABEL_X.format(text=(text), coefficient=(self.coefficient)))
         else:
             layout.label(text=text)
 
@@ -149,10 +149,10 @@ class SQEX_KDI_Node(bpy.types.Node):
     default_inputs: tuple[str, ...] = ()
     default_outputs: tuple[str, ...] = ()
 
-    operator_type: StringProperty(name="Operator", default="")
-    operator_index: IntProperty(name="Index", default=-1)
-    summary_text: StringProperty(name="Summary", default="")
-    asset_label: StringProperty(name="Label", default="")
+    operator_type: StringProperty(name=strings.LABEL_OPERATOR, default="")
+    operator_index: IntProperty(name=strings.LABEL_INDEX, default=-1)
+    summary_text: StringProperty(name=strings.LABEL_SUMMARY, default="")
+    asset_label: StringProperty(name=strings.LABEL_LABEL, default="")
 
     @classmethod
     def poll(cls, node_tree):
@@ -359,7 +359,7 @@ def _draw_node_items(layout: Any, classes: tuple[type, ...]) -> None:
 
 class SQEX_KDI_MT_add_source(bpy.types.Menu):
     bl_idname = "SQEX_KDI_MT_add_source"
-    bl_label = "Source"
+    bl_label = strings.LABEL_SOURCE
 
     def draw(self, _context):
         _draw_node_items(self.layout, SOURCE_NODE_CLASSES)
@@ -367,7 +367,7 @@ class SQEX_KDI_MT_add_source(bpy.types.Menu):
 
 class SQEX_KDI_MT_add_effector(bpy.types.Menu):
     bl_idname = "SQEX_KDI_MT_add_effector"
-    bl_label = "Effector"
+    bl_label = strings.LABEL_EFFECTOR
 
     def draw(self, _context):
         _draw_node_items(self.layout, EFFECTOR_NODE_CLASSES)
@@ -375,7 +375,7 @@ class SQEX_KDI_MT_add_effector(bpy.types.Menu):
 
 class SQEX_KDI_MT_add_target(bpy.types.Menu):
     bl_idname = "SQEX_KDI_MT_add_target"
-    bl_label = "Target"
+    bl_label = strings.LABEL_TARGET
 
     def draw(self, _context):
         _draw_node_items(self.layout, TARGET_NODE_CLASSES)
@@ -616,9 +616,9 @@ def _show_graph(context: Any, graph: dict[str, Any], armature: Any,
     try:
         stats = build_node_tree(tree, graph, target_bone, max_nodes)
     except Exception as exc:
-        return "ERROR", f"Could not build the graph view: {exc}"
+        return "ERROR", strings.MESSAGE_COULD_NOT_BUILD_THE_GRAPH_VIEW.format(exc=(exc))
     if not stats["node_count"]:
-        return "WARNING", f"Nothing to show for '{target_bone}' -- no operator in this KDI drives that bone."
+        return "WARNING", strings.MESSAGE_NOTHING_TO_SHOW_FOR_NO_OPERATOR_IN_THIS_KDI_DRIVES_THAT_BONE.format(target_bone=(target_bone))
 
     # Point any open Node Editor at the focused tree, so choosing a bone does
     # not require a second selection in the editor's datablock menu.
@@ -628,10 +628,9 @@ def _show_graph(context: Any, graph: dict[str, Any], armature: Any,
                 if space.type == "NODE_EDITOR":
                     space.tree_type = TREE_TYPE
                     space.node_tree = tree
-    message = (f"'{name}': {stats['node_count']} operators, {stats['link_count']} "
-               f"connections (of {stats['total_operators']} operators in the asset)")
+    message = (strings.MESSAGE_OPERATORS_CONNECTIONS_OF_OPERATORS_IN_THE_ASSET.format(name=(name), value=(stats['node_count']), value_2=(stats['link_count']), value_3=(stats['total_operators'])))
     if stats["truncated"]:
-        message += f"; truncated at the {max_nodes} node limit"
+        message += strings.MESSAGE_TRUNCATED_AT_THE_NODE_LIMIT.format(max_nodes=(max_nodes))
     return "INFO", message
 
 
@@ -652,22 +651,22 @@ class SQEX_KDI_OT_visualize(SQEX_LoggedOperator):
     """Show a KineDriver rig as a node graph in the Node Editor"""
 
     bl_idname = "kdi.visualize_graph"
-    bl_label = "KDI: Visualize Driver Graph"
+    bl_label = strings.LABEL_KDI_VISUALIZE_DRIVER_GRAPH
     bl_options = {"REGISTER", "UNDO"}
 
     filepath: StringProperty(
-        name="KDI JSON",
+        name=strings.LABEL_KDI_JSON,
         description=strings.KDI_GRAPH_OT_VISUALIZE_FILEPATH,
         subtype="FILE_PATH",
         default="",
     )
     target_bone: StringProperty(
-        name="Only bones driving",
+        name=strings.LABEL_ONLY_BONES_DRIVING,
         description=strings.KDI_GRAPH_OT_VISUALIZE_TARGET_BONE,
         default="",
     )
     max_nodes: IntProperty(
-        name="Node limit",
+        name=strings.LABEL_NODE_LIMIT,
         description=strings.KDI_GRAPH_OT_VISUALIZE_MAX_NODES,
         default=DEFAULT_MAX_NODES,
         min=10,
@@ -686,7 +685,7 @@ class SQEX_KDI_OT_visualize(SQEX_LoggedOperator):
         layout.prop(self, "filepath")
         layout.prop(self, "target_bone")
         layout.prop(self, "max_nodes")
-        layout.label(text="Open a Node Editor and pick the 'Square Enix KineDriver' tree type.",
+        layout.label(text=strings.LABEL_OPEN_A_NODE_EDITOR_AND_PICK_THE_SQUARE_ENIX_KINEDRIVER_TREE_TY,
                      icon="INFO")
 
     def execute(self, context):
@@ -704,20 +703,19 @@ class SQEX_KDI_OT_visualize(SQEX_LoggedOperator):
                 source = armature.get(SOURCE_PROPERTY, "")
             if graph is None and not source:
                 report(self, {"ERROR"},
-                            "No embedded KDI graph was found. Select an armature with "
-                            "imported KDI drivers, or choose a KDI JSON file.")
+                            strings.MESSAGE_NO_EMBEDDED_KDI_GRAPH_WAS_FOUND_SELECT_AN_ARMATURE_WITH_IMPORT)
                 return {"CANCELLED"}
 
         if graph is None:
             path = Path(bpy.path.abspath(source))
             if not path.is_file():
-                report(self, {"ERROR"}, f"KDI JSON not found: {path}")
+                report(self, {"ERROR"}, strings.MESSAGE_KDI_JSON_NOT_FOUND.format(path=(path)))
                 return {"CANCELLED"}
             try:
                 asset, raw = kdi_audit.read_kdi(path)
                 graph = kdi_audit.build_graph(asset, path, raw)
             except Exception as exc:
-                report(self, {"ERROR"}, f"Could not read the KDI: {exc}")
+                report(self, {"ERROR"}, strings.MESSAGE_COULD_NOT_READ_THE_KDI.format(exc=(exc)))
                 return {"CANCELLED"}
         level, message = _show_graph(context, graph, armature, self.target_bone.strip(), self.max_nodes)
         report(self, {level}, message)
@@ -728,7 +726,7 @@ class SQEX_KDI_OT_focus_selected_bone(SQEX_LoggedOperator):
     """Focus the embedded KDI graph on the selected driven bone."""
 
     bl_idname = "kdi.focus_selected_bone_graph"
-    bl_label = "KDI: Focus Selected Bone in Graph"
+    bl_label = strings.LABEL_KDI_FOCUS_SELECTED_BONE_IN_GRAPH
     bl_description = strings.KDI_GRAPH_OT_FOCUS_SELECTED_BONE_DESCRIPTION
     bl_options = {"REGISTER"}
 
@@ -741,7 +739,7 @@ class SQEX_KDI_OT_focus_selected_bone(SQEX_LoggedOperator):
         bone_name = _selected_bone_name(context)
         graph = _graph_for_bone(_stored_graphs(armature), bone_name)
         if graph is None:
-            report(self, {"ERROR"}, "This KDI layer has no embedded graph. Re-import it to enable graph focus.")
+            report(self, {"ERROR"}, strings.MESSAGE_THIS_KDI_LAYER_HAS_NO_EMBEDDED_GRAPH_RE_IMPORT_IT_TO_ENABLE_GR)
             return {"CANCELLED"}
         level, message = _show_graph(context, graph, armature, bone_name, DEFAULT_MAX_NODES)
         report(self, {level}, message)

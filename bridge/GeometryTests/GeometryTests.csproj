@@ -10,6 +10,7 @@
     <Compile Include="../CachedFileProvider.cs" Link="CachedFileProvider.cs" />
     <Compile Include="../MaterialInventoryCache.cs" Link="MaterialInventoryCache.cs" />
     <Compile Include="../InstanceTransformExporter.cs" Link="InstanceTransformExporter.cs" />
+    <Compile Include="../CollisionBodyExporter.cs" Link="CollisionBodyExporter.cs" />
     <Reference Include="../../addon/bridge/*.dll" />
   </ItemGroup>
 </Project>

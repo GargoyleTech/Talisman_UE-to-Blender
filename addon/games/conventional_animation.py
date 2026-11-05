@@ -29,7 +29,7 @@ def make_animation_importer(
     def selected_armature(context):
         armature = context.active_object
         if armature is None or armature.type != "ARMATURE":
-            raise ValueError("Select the armature that should receive the animation.")
+            raise ValueError(strings.MESSAGE_SELECT_THE_ARMATURE_THAT_SHOULD_RECEIVE_THE_ANIMATION)
         return armature
 
     def search(_self, _context, edit_text):
@@ -53,7 +53,7 @@ def make_animation_importer(
                 report(
                     self,
                     {"WARNING"},
-                    f"No {game_name} AnimSequence assets were found for this rig.",
+                    strings.MESSAGE_NO_ANIMSEQUENCE_ASSETS_WERE_FOUND_FOR_THIS_RIG.format(game_name=(game_name)),
                 )
                 return {"CANCELLED"}
             self.start_frame = context.scene.frame_current
@@ -63,7 +63,7 @@ def make_animation_importer(
             )
             return context.window_manager.invoke_props_dialog(self, width=1000)
         except Exception as exc:
-            report(self, {"ERROR"}, f"{game_name} animation index failed: {exc}")
+            report(self, {"ERROR"}, strings.MESSAGE_ANIMATION_INDEX_FAILED.format(game_name=(game_name), exc=(exc)))
             return {"CANCELLED"}
 
     def draw(self, context):
@@ -72,7 +72,7 @@ def make_animation_importer(
         self.layout.prop(self, "replace_current_action")
         self.layout.prop(self, "use_fake_user")
         self.layout.label(
-            text="Uses the scene frame rate and the rig's recorded bone convention.",
+            text=strings.LABEL_USES_THE_SCENE_FRAME_RATE_AND_THE_RIG_S_RECORDED_BONE_CONVENTI,
             icon="INFO",
         )
 
@@ -86,7 +86,7 @@ def make_animation_importer(
             )
             if not selected:
                 raise ValueError(
-                    "Select at least one animation in the package browser."
+                    strings.MESSAGE_SELECT_AT_LEAST_ONE_ANIMATION_IN_THE_PACKAGE_BROWSER
                 )
             imported, failures = [], []
             with unreal_package.PackageAssetSession(
@@ -115,13 +115,13 @@ def make_animation_importer(
                         traceback.print_exc()
                         failures.append(virtual_path)
         except Exception as exc:
-            report(self, {"ERROR"}, f"{game_name} animation import failed: {exc}")
+            report(self, {"ERROR"}, strings.MESSAGE_ANIMATION_IMPORT_FAILED.format(game_name=(game_name), exc=(exc)))
             return {"CANCELLED"}
         if not imported:
             report(
                 self,
                 {"ERROR"},
-                "No animation actions were imported; see the console for details.",
+                strings.MESSAGE_NO_ANIMATION_ACTIONS_WERE_IMPORTED_SEE_THE_CONSOLE_FOR_DETAILS,
             )
             return {"CANCELLED"}
         bones = sum(result[1] for result in imported)
@@ -133,20 +133,19 @@ def make_animation_importer(
                 report(
                     self,
                     {"WARNING"},
-                    f"'{armature.name}' rest pose differs from the animation bind pose by {error:.3f}. Import the package Skeleton for the expected bone frame.",
+                    strings.MESSAGE_REST_POSE_DIFFERS_FROM_THE_ANIMATION_BIND_POSE_BY_IMPORT_THE_P.format(name=(armature.name), error=(error)),
                 )
         report(
             self,
             {"INFO"},
-            f"Imported {len(imported)} {game_name} action(s) to '{armature.name}': "
-            f"{bones} bone(s), {keys:,} channel key(s)"
-            + (f"; skipped {skipped} unavailable bone(s)" if skipped else ""),
+            strings.MESSAGE_IMPORTED_ACTION_S_TO_BONE_S_CHANNEL_KEY_S.format(count=(len(imported)), game_name=(game_name), name=(armature.name), bones=(bones), keys=(keys))
+            + (strings.MESSAGE_SKIPPED_UNAVAILABLE_BONE_S.format(skipped=(skipped)) if skipped else ""),
         )
         if failures:
             report(
                 self,
                 {"WARNING"},
-                f"{len(failures)} selected animation(s) failed; see the console for details.",
+                strings.MESSAGE_SELECTED_ANIMATION_S_FAILED_SEE_THE_CONSOLE_FOR_DETAILS.format(count=(len(failures))),
             )
         self._save_last_import_settings(context)
         return {"FINISHED"}
@@ -158,16 +157,16 @@ def make_animation_importer(
             "__module__": module_name,
             "__annotations__": {
                 "virtual_path": bpy.props.StringProperty(
-                    name="Animation Path", search=search, search_options={"SUGGESTION"}
+                    name=strings.LABEL_ANIMATION_PATH, search=search, search_options={"SUGGESTION"}
                 ),
-                "start_frame": bpy.props.IntProperty(name="Start Frame", default=1),
+                "start_frame": bpy.props.IntProperty(name=strings.LABEL_START_FRAME, default=1),
                 "replace_current_action": bpy.props.BoolProperty(
-                    name="Set as Active Action", default=True
+                    name=strings.LABEL_SET_AS_ACTIVE_ACTION, default=True
                 ),
-                "use_fake_user": bpy.props.BoolProperty(name="Fake User", default=True),
+                "use_fake_user": bpy.props.BoolProperty(name=strings.LABEL_FAKE_USER, default=True),
             },
             "bl_idname": bl_idname,
-            "bl_label": f"Import {game_name} Animations",
+            "bl_label": strings.LABEL_IMPORT_ANIMATIONS.format(game_name=(game_name)),
             "bl_description": strings.ANIMATION_IMPORT.format(game_name=game_name),
             "bl_options": {"REGISTER", "UNDO"},
             "_persisted_props": ("replace_current_action", "use_fake_user"),

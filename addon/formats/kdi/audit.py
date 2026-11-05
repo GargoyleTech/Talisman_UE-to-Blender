@@ -90,10 +90,10 @@ def read_kdi(path: Path) -> tuple[dict[str, Any], bytes]:
     raw = path.read_bytes()
     root = json.loads(raw.decode("utf-8-sig"))
     if not isinstance(root, list) or len(root) != 1:
-        raise ValueError("Expected the KDI JSON root to be a one-element array")
+        raise ValueError(strings.MESSAGE_EXPECTED_THE_KDI_JSON_ROOT_TO_BE_A_ONE_ELEMENT_ARRAY)
     asset = root[0]
     if not isinstance(asset, dict) or not isinstance(asset.get("Properties"), dict):
-        raise ValueError("KDI JSON does not contain an object with Properties")
+        raise ValueError(strings.MESSAGE_KDI_JSON_DOES_NOT_CONTAIN_AN_OBJECT_WITH_PROPERTIES)
     return asset, raw
 
 
@@ -285,7 +285,7 @@ def build_graph(asset: dict[str, Any], source_path: Path, raw: bytes) -> dict[st
     legacy_connection_count = normalise_legacy_connections(properties)
     operators = properties.get("Operators") or []
     if not isinstance(operators, list):
-        raise ValueError("Properties.Operators is not an array")
+        raise ValueError(strings.MESSAGE_PROPERTIES_OPERATORS_IS_NOT_AN_ARRAY)
 
     errors: list[dict[str, Any]] = []
     warnings: list[dict[str, Any]] = []
@@ -779,13 +779,13 @@ if bpy is not None:
         """Parse a KDI graph and audit it against the active armature"""
 
         bl_idname = "kdi.step1_audit"
-        bl_label = "KDI Step 1: Audit Active Armature"
+        bl_label = strings.LABEL_KDI_STEP_1_AUDIT_ACTIVE_ARMATURE
         bl_options = {"REGISTER"}
 
         filename_ext = ".json"
         filter_glob: StringProperty(default="*.json", options={"HIDDEN"})
         write_external_report: BoolProperty(
-            name="Write JSON report beside KDI",
+            name=strings.LABEL_WRITE_JSON_REPORT_BESIDE_KDI,
             description=strings.KDI_AUDIT_WRITE_EXTERNAL_REPORT,
             default=True,
         )
@@ -793,7 +793,7 @@ if bpy is not None:
         def execute(self, context):
             armature_object = context.active_object
             if not armature_object or armature_object.type != "ARMATURE":
-                report(self, {"ERROR"}, "Select the imported armature and make it active")
+                report(self, {"ERROR"}, strings.MESSAGE_SELECT_THE_IMPORTED_ARMATURE_AND_MAKE_IT_ACTIVE)
                 return {"CANCELLED"}
 
             source_path = Path(self.filepath)
@@ -816,14 +816,14 @@ if bpy is not None:
                     try:
                         external_path.write_text(report_text, encoding="utf-8")
                     except OSError as exc:
-                        report(self, {"WARNING"}, f"Text report created, but JSON file could not be written: {exc}")
+                        report(self, {"WARNING"}, strings.MESSAGE_TEXT_REPORT_CREATED_BUT_JSON_FILE_COULD_NOT_BE_WRITTEN.format(exc=(exc)))
                         external_path = None
 
                 missing_count = armature["summary"]["missing_referenced_bone_count"]
-                status = "ready" if report["ready_for_driver_generation"] else "has blockers"
-                message = f"KDI audit {status}; {missing_count} missing bones; Text: {text_name}"
+                status = strings.LABEL_READY if report["ready_for_driver_generation"] else strings.LABEL_HAS_BLOCKERS
+                message = strings.MESSAGE_KDI_AUDIT_MISSING_BONES_TEXT.format(status=(status), missing_count=(missing_count), text_name=(text_name))
                 if external_path:
-                    message += f"; File: {external_path.name}"
+                    message += strings.MESSAGE_FILE.format(name=(external_path.name))
                 report(self, {"INFO"}, message)
                 print(message)
                 print(json.dumps({
@@ -835,7 +835,7 @@ if bpy is not None:
                 return {"FINISHED"}
             except Exception as exc:
                 traceback.print_exc()
-                report(self, {"ERROR"}, f"KDI audit failed: {exc}")
+                report(self, {"ERROR"}, strings.MESSAGE_KDI_AUDIT_FAILED.format(exc=(exc)))
                 return {"CANCELLED"}
 
 

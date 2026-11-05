@@ -14,7 +14,7 @@ from . import importer, sequence_import, session
 from .sequence_data import Graph, asset_path
 
 
-_BROWSER = package_browser.make_state("Unreal LevelSequence assets", file_icon="CAMERA_DATA")
+_BROWSER = package_browser.make_state(strings.LABEL_UNREAL_LEVELSEQUENCE_ASSETS, file_icon="CAMERA_DATA")
 _INDEX = {}
 
 
@@ -33,19 +33,19 @@ def _selected_paths(context, operator):
         return [operator.virtual_path.strip()]
     index = _INDEX.get(_key(context, operator))
     if index is None:
-        raise ValueError("Load the sequence list first.")
+        raise ValueError(strings.MESSAGE_LOAD_THE_SEQUENCE_LIST_FIRST)
     paths = package_browser.selected_paths(context, _BROWSER)
     if not paths:
-        raise ValueError("Select at least one LevelSequence. Its nested shots are imported automatically.")
+        raise ValueError(strings.MESSAGE_SELECT_AT_LEAST_ONE_LEVELSEQUENCE_ITS_NESTED_SHOTS_ARE_IMPORTE)
     if any(path not in index for path in paths):
-        raise ValueError("Refresh the sequence list after changing the game profile.")
+        raise ValueError(strings.MESSAGE_REFRESH_THE_SEQUENCE_LIST_AFTER_CHANGING_THE_GAME_PROFILE)
     return paths
 
 
 def _selected_path(context, operator):
     paths = _selected_paths(context, operator)
     if len(paths) != 1:
-        raise ValueError("Select exactly one LevelSequence to inspect actor bindings.")
+        raise ValueError(strings.MESSAGE_SELECT_EXACTLY_ONE_LEVELSEQUENCE_TO_INSPECT_ACTOR_BINDINGS)
     return paths[0]
 
 
@@ -56,7 +56,7 @@ def _binding_key(context, operator, path):
 class SQEX_PG_generic_sequence_binding(bpy.types.PropertyGroup):
     key: bpy.props.StringProperty()
     label: bpy.props.StringProperty()
-    target: bpy.props.PointerProperty(type=bpy.types.Object, name="Scene Object",
+    target: bpy.props.PointerProperty(type=bpy.types.Object, name=strings.LABEL_SCENE_OBJECT,
         description=strings.GENERIC_SEQUENCE_BINDING_TARGET)
 
 
@@ -69,7 +69,7 @@ class SQEX_UL_generic_sequence_bindings(bpy.types.UIList):
 
 class SQEX_OT_index_generic_unreal_sequence(SQEX_LoggedOperator):
     bl_idname = "wm.sqex_index_generic_unreal_sequence"
-    bl_label = "Load / Refresh Sequence List"
+    bl_label = strings.LABEL_LOAD_REFRESH_SEQUENCE_LIST
     bl_options = {"INTERNAL"}
 
     def execute(self, context):
@@ -81,10 +81,10 @@ class SQEX_OT_index_generic_unreal_sequence(SQEX_LoggedOperator):
             package_browser.activate(context, _BROWSER, paths, dialog_operator=SQEX_OT_import_generic_unreal_sequence.bl_idname)
             for warning in index.get("warnings") or []:
                 print(f"[Unreal sequence WARNING] {warning}")
-            report(self, {"WARNING"} if index.get("warnings") else {"INFO"}, f"Found {len(paths):,} LevelSequence assets.")
+            report(self, {"WARNING"} if index.get("warnings") else {"INFO"}, strings.MESSAGE_FOUND_LEVELSEQUENCE_ASSETS.format(count=(len(paths))))
             return {"FINISHED"}
         except Exception as exc:
-            report(self, {"ERROR"}, f"Sequence indexing failed: {exc}")
+            report(self, {"ERROR"}, strings.MESSAGE_SEQUENCE_INDEXING_FAILED.format(exc=(exc)))
             return {"CANCELLED"}
 
 
@@ -93,7 +93,7 @@ SQEX_OT_index_generic_unreal_sequence.__annotations__ = _config_properties()
 
 class SQEX_OT_inspect_generic_sequence_bindings(SQEX_LoggedOperator):
     bl_idname = "wm.sqex_inspect_generic_sequence_bindings"
-    bl_label = "Inspect Actor Bindings"
+    bl_label = strings.LABEL_INSPECT_ACTOR_BINDINGS
     bl_description = strings.GENERIC_SEQUENCE_BINDINGS_DESCRIPTION
     bl_options = {"INTERNAL"}
 
@@ -114,10 +114,10 @@ class SQEX_OT_inspect_generic_sequence_bindings(SQEX_LoggedOperator):
                 item.target = old.get(item.key)
             state.sqex_generic_sequence_binding_key = _binding_key(context, self, path)
             state.sqex_generic_sequence_binding_index = 0
-            report(self, {"INFO"}, f"Read {len(state.sqex_generic_sequence_bindings):,} bindings across {len(graph.instances):,} sequence instances. Empty targets use automatic resolution.")
+            report(self, {"INFO"}, strings.MESSAGE_READ_BINDINGS_ACROSS_SEQUENCE_INSTANCES_EMPTY_TARGETS_USE_AUTO.format(count=(len(state.sqex_generic_sequence_bindings)), count_2=(len(graph.instances))))
             return {"FINISHED"}
         except Exception as exc:
-            report(self, {"ERROR"}, f"Binding inspection failed: {exc}")
+            report(self, {"ERROR"}, strings.MESSAGE_BINDING_INSPECTION_FAILED.format(exc=(exc)))
             return {"CANCELLED"}
 
 
@@ -174,19 +174,16 @@ def import_selected_sequences(self, context, mounted, paths, overrides=None):
             print(f"[Unreal cutscene ERROR] Import failed for {path}: {exc}")
     if separate_scenes:
         if not imported:
-            raise ValueError("All selected cutscenes failed. See the console for individual errors.")
+            raise ValueError(strings.MESSAGE_ALL_SELECTED_CUTSCENES_FAILED_SEE_THE_CONSOLE_FOR_INDIVIDUAL_E)
         if context.window is not None:
             context.window.scene = imported[0][0]
         warnings = failed or any(result["warnings"] for _, result in imported)
         report(self, {"WARNING"} if warnings else {"INFO"},
-               f"Imported {len(imported):,} cutscenes into separate scenes; {len(failed):,} failed. "
-               "Each cutscene has its own UE Sequence Report in the Text Editor.")
+               strings.MESSAGE_IMPORTED_CUTSCENES_INTO_SEPARATE_SCENES_FAILED_EACH_CUTSCENE_H.format(count=(len(imported)), count_2=(len(failed))))
         self._save_last_import_settings(context)
         return {"FINISHED"}
     report(self, {"WARNING"} if result["warnings"] else {"INFO"},
-           f"Imported {result['sequenceInstances']:,} sequence instances, {result['objects']:,} objects, {result['animationStrips']:,} animation sections, "
-           f"{result['cameraCuts']:,} camera markers; {len(result['unresolvedBindings']):,} unresolved bindings. "
-           f"Details: {runner.collection['ue_import_report']} in the Text Editor.")
+           strings.MESSAGE_IMPORTED_SEQUENCE_INSTANCES_OBJECTS_ANIMATION_SECTIONS_CAMERA.format(value=(result['sequenceInstances']), value_2=(result['objects']), value_3=(result['animationStrips']), value_4=(result['cameraCuts']), count=(len(result['unresolvedBindings'])), value_5=(runner.collection['ue_import_report'])))
     self._save_last_import_settings(context)
     return {"FINISHED"}
 
@@ -194,26 +191,26 @@ def import_selected_sequences(self, context, mounted, paths, overrides=None):
 def sequence_properties():
     """Fresh RNA controls shared by generic and title-specific sequence dialogs."""
     return {
-        'virtual_path': bpy.props.StringProperty(name="Sequence Package", description=strings.GENERIC_PACKAGE_PATH),
-        'start_frame': bpy.props.IntProperty(name="Start Frame", default=1),
-        'scale_factor': bpy.props.FloatProperty(name="Import Scale", default=0.01, min=0.000001),
-        'load_missing': bpy.props.BoolProperty(name="Load Missing Bound Actors", default=True,
+        'virtual_path': bpy.props.StringProperty(name=strings.LABEL_SEQUENCE_PACKAGE, description=strings.GENERIC_PACKAGE_PATH),
+        'start_frame': bpy.props.IntProperty(name=strings.LABEL_START_FRAME, default=1),
+        'scale_factor': bpy.props.FloatProperty(name=strings.LABEL_IMPORT_SCALE, default=0.01, min=0.000001),
+        'load_missing': bpy.props.BoolProperty(name=strings.LABEL_LOAD_MISSING_BOUND_ACTORS, default=True,
             description=strings.GENERIC_SEQUENCE_LOAD_MISSING),
-        'import_models': bpy.props.BoolProperty(name="Import Models", default=True),
-        'import_cameras': bpy.props.BoolProperty(name="Import Cameras and Cuts", default=True),
-        'import_lights': bpy.props.BoolProperty(name="Import Lights", default=True),
-        'import_animation': bpy.props.BoolProperty(name="Import Skeletal Animation", default=True),
-        'replace_existing': bpy.props.BoolProperty(name="Replace Existing Animation", default=False,
+        'import_models': bpy.props.BoolProperty(name=strings.LABEL_IMPORT_MODELS_52730172, default=True),
+        'import_cameras': bpy.props.BoolProperty(name=strings.LABEL_IMPORT_CAMERAS_AND_CUTS, default=True),
+        'import_lights': bpy.props.BoolProperty(name=strings.LABEL_IMPORT_LIGHTS, default=True),
+        'import_animation': bpy.props.BoolProperty(name=strings.LABEL_IMPORT_SKELETAL_ANIMATION, default=True),
+        'replace_existing': bpy.props.BoolProperty(name=strings.LABEL_REPLACE_EXISTING_ANIMATION, default=False,
             description=strings.GENERIC_SEQUENCE_REPLACE_EXISTING),
-        'set_frame_range': bpy.props.BoolProperty(name="Set Scene Playback Range", default=True),
-        'binding_overrides': bpy.props.StringProperty(name="Binding Overrides", options={"HIDDEN"},
+        'set_frame_range': bpy.props.BoolProperty(name=strings.LABEL_SET_SCENE_PLAYBACK_RANGE, default=True),
+        'binding_overrides': bpy.props.StringProperty(name=strings.LABEL_BINDING_OVERRIDES, options={"HIDDEN"},
             description=strings.GENERIC_SEQUENCE_BINDING_OVERRIDES),
     }
 
 
 class SQEX_OT_import_generic_unreal_sequence(SQEX_LoggedOperator):
     bl_idname = "import_scene.sqex_generic_unreal_sequence"
-    bl_label = "Import Generic Unreal Cutscene"
+    bl_label = strings.LABEL_IMPORT_GENERIC_UNREAL_CUTSCENE
     bl_description = strings.GENERIC_SEQUENCE_DESCRIPTION
     bl_options = {"REGISTER", "UNDO"}
 
@@ -240,13 +237,13 @@ class SQEX_OT_import_generic_unreal_sequence(SQEX_LoggedOperator):
 
     def draw(self, context):
         layout = self.layout
-        layout.prop(self, "cue4parse_profile")
-        layout.label(text="Uses the same game paths, mappings, key and Oodle settings as generic models.", icon="PREFERENCES")
+        importer._draw_profile_selector(layout, context, self)
+        layout.label(text=strings.LABEL_USES_THE_SAME_GAME_PATHS_MAPPINGS_KEY_AND_OODLE_SETTINGS_AS_GE, icon="PREFERENCES")
         layout.prop(self, "path_filter")
         refresh = layout.operator(SQEX_OT_index_generic_unreal_sequence.bl_idname, icon="FILE_REFRESH")
         refresh.cue4parse_profile, refresh.path_filter = self.cue4parse_profile, self.path_filter
         package_browser.draw(layout, context, _BROWSER, rows=7)
-        layout.label(text="Multiple selections import into separate scenes; nested shots stay together.", icon="SCENE_DATA")
+        layout.label(text=strings.LABEL_MULTIPLE_SELECTIONS_IMPORT_INTO_SEPARATE_SCENES_NESTED_SHOTS_S, icon="SCENE_DATA")
         layout.prop(self, "virtual_path")
         try:
             selected = _selected_paths(context, self)
@@ -261,7 +258,7 @@ class SQEX_OT_import_generic_unreal_sequence(SQEX_LoggedOperator):
         if matching and len(state.sqex_generic_sequence_bindings):
             layout.template_list(SQEX_UL_generic_sequence_bindings.__name__, "", state, "sqex_generic_sequence_bindings", state,
                                  "sqex_generic_sequence_binding_index", rows=5)
-            layout.label(text="Optional scene-object overrides. Empty targets are resolved automatically.")
+            layout.label(text=strings.LABEL_OPTIONAL_SCENE_OBJECT_OVERRIDES_EMPTY_TARGETS_ARE_RESOLVED_AUT)
         row = layout.row()
         row.prop(self, "start_frame")
         row.prop(self, "scale_factor")
@@ -270,7 +267,7 @@ class SQEX_OT_import_generic_unreal_sequence(SQEX_LoggedOperator):
             row.prop(self, key)
         for key in ("load_missing", "replace_existing", "set_frame_range"):
             layout.prop(self, key)
-        layout.label(text="Blueprint logic, Wwise and unsupported effects become report entries/markers.", icon="INFO")
+        layout.label(text=strings.LABEL_BLUEPRINT_LOGIC_WWISE_AND_UNSUPPORTED_EFFECTS_BECOME_REPORT_EN, icon="INFO")
 
     _import_path = import_sequence_path
 
@@ -280,19 +277,20 @@ class SQEX_OT_import_generic_unreal_sequence(SQEX_LoggedOperator):
             separate_scenes = len(paths) > 1
             overrides = json.loads(self.binding_overrides or "{}")
             if not isinstance(overrides, dict) or any(not isinstance(key, str) or not isinstance(value, str) for key, value in overrides.items()):
-                raise ValueError("Binding overrides must map binding IDs to scene object names.")
+                raise ValueError(strings.MESSAGE_BINDING_OVERRIDES_MUST_MAP_BINDING_IDS_TO_SCENE_OBJECT_NAMES)
             if separate_scenes and overrides:
-                raise ValueError("Explicit binding overrides require a single selected LevelSequence.")
+                raise ValueError(strings.MESSAGE_EXPLICIT_BINDING_OVERRIDES_REQUIRE_A_SINGLE_SELECTED_LEVELSEQU)
             state = context.window_manager
             if not separate_scenes and state.sqex_generic_sequence_binding_key == _binding_key(context, self, paths[0]):
                 overrides.update({item.key: item.target for item in state.sqex_generic_sequence_bindings if item.target})
             with session.GenericSession(importer._paths(context, self), importer._game_version(context, self),
                                         pbr_mapping=importer._pbr_mapping(context, self),
+                                        prune_material_textures=importer._selected_profile(context, self).prune_material_textures,
                                         hidden_object_patterns=importer._hidden_object_patterns(context, self)) as mounted:
                 mounted.profile_id = self.cue4parse_profile
                 return import_selected_sequences(self, context, mounted, paths, overrides)
         except Exception as exc:
-            report(self, {"ERROR"}, f"Unreal cutscene import failed: {exc}")
+            report(self, {"ERROR"}, strings.MESSAGE_UNREAL_CUTSCENE_IMPORT_FAILED.format(exc=(exc)))
             return {"CANCELLED"}
 
 

@@ -28,6 +28,13 @@ class StreamingMapQueue:
 
     def extend(self, entries):
         for reference in collect_level_streaming_asset_paths(entries):
+            path = self.resolve(reference)
+            if path and path.casefold() not in self.seen:
+                self.seen.add(path.casefold())
+                self.paths.append(path)
+
+    def resolve(self, reference):
+        if isinstance(reference, str):
             reference = reference.strip().strip("'")
             if "'" in reference:
                 reference = reference.split("'", 1)[1].rstrip("'")
@@ -36,7 +43,5 @@ class StreamingMapQueue:
             if dot > slash:
                 package = package[:dot]
             key = (package + ".umap").casefold()
-            path = self.lookup.get(key) or self.lookup.get(key.lstrip("/"))
-            if path and path.casefold() not in self.seen:
-                self.seen.add(path.casefold())
-                self.paths.append(path)
+            return self.lookup.get(key) or self.lookup.get(key.lstrip("/"))
+        return None

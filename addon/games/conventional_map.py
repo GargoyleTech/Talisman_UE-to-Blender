@@ -5,6 +5,8 @@ The game-neutral operator definition lives in formats/ue_map/package_importer.py
 
 from __future__ import annotations
 
+from ..language import strings
+
 import hashlib
 
 import bpy
@@ -14,7 +16,7 @@ from ..formats.ue_map import map_import
 from ..formats import unreal_package as shared_packages
 from . import package_browser
 from ..ui.textures import texture_options
-from ..formats.ue_map.package_importer import MapBrowserState, PackageMapSource, make_package_map_importer
+from ..formats.ue_map.package_importer import MapBrowserState, PackageMapSource, make_package_map_importer, component_options
 from ..formats.ue_map.streaming import StreamingMapQueue
 from ..formats.ue_map.landscapes import import_options as landscape_options
 
@@ -53,7 +55,7 @@ def make_umap_importer(
     on their playable map hierarchy.
     """
     browser = package_browser.make_state(
-        "UMAP assets",
+        strings.LABEL_UMAP_ASSETS,
         initial_directory=initial_directory,
         file_icon="FILE",
     )
@@ -107,11 +109,12 @@ def make_umap_importer(
                 context, browser, self.virtual_path
             )
             if not virtual_paths:
-                raise ValueError("Highlight or select at least one UMAP from the package browser.")
+                raise ValueError(strings.MESSAGE_HIGHLIGHT_OR_SELECT_AT_LEAST_ONE_UMAP_FROM_THE_PACKAGE_BROWSER)
             queue = StreamingMapQueue(virtual_paths, indexed_paths, content_root=profile.mounted_content_root)
             virtual_paths = queue.paths
             created = 0
             missing_assets = set()
+            decal_batch = []
             with shared_packages.PackageAssetSession(
                 paths.install_root,
                 paths.oodle_dll,
@@ -121,6 +124,8 @@ def make_umap_importer(
                 import_textures=self.import_textures,
                 **texture_options(self),
             ) as session:
+                from ..formats.ue_map.loading_regions import validate_source
+                validate_source(self, session)
                 static_mesh_resolver = (
                     shared_packages.PackageStaticMeshResolver(
                         context,
@@ -146,7 +151,7 @@ def make_umap_importer(
                 for virtual_path in virtual_paths:
                     actor_payload = session.umap_actors(virtual_path)
                     actor_data = actor_payload.get("actors") or []
-                    if self.recursive_import:
+                    if self.recursive_import and not self.defer_streaming_maps:
                         queue.extend(actor_data)
                     if not actor_data:
                         continue
@@ -158,27 +163,34 @@ def make_umap_importer(
                         static_mesh_resolver=static_mesh_resolver,
                         skeletal_mesh_resolver=skeletal_mesh_resolver,
                         import_models=self.import_models, import_lights=self.import_lights,
-                        import_splines=self.import_splines,
+                        import_splines=self.import_models and self.import_splines,
                         import_point_lights=self.import_point_lights,
                         import_spot_lights=self.import_spot_lights,
                         import_rect_lights=self.import_rect_lights,
                         import_directional_lights=self.import_directional_lights,
+                        import_skylights=self.import_skylights,
+                        import_height_fog=self.import_height_fog,
+                        decal_batch=decal_batch,
                         bake_light_parameters=self.bake_light_parameters,
                         import_reflection_probes=self.import_light_probes,
                         color_lut_loader=session.color_lut,
                         light_texture_loader=session,
                         light_profile="UE4",
                         **landscape_options(self),
+                        **component_options(self),
                     )
                     created += map_created
+                    from ..formats.ue_map.loading_regions import create_regions
+                    created += create_regions(context, self, session, queue, virtual_path, actor_data)
                     missing_assets.update(map_missing)
+                map_import.decals.project_decals(decal_batch)
             if not created:
-                raise ValueError("The selected UMAPs have no supported mesh or light components.")
+                raise ValueError(strings.MESSAGE_THE_SELECTED_UMAPS_HAVE_NO_SUPPORTED_MESH_OR_LIGHT_COMPONENTS)
         except Exception as exc:
-            report(self, {"ERROR"}, f"{game_label} UMAP import failed: {exc}")
+            report(self, {"ERROR"}, strings.MESSAGE_UMAP_IMPORT_FAILED.format(game_label=(game_label), exc=(exc)))
             return {"CANCELLED"}
-        missing_note = f"; {len(missing_assets)} mesh asset(s) missing" if missing_assets else ""
-        report(self, {"INFO"}, f"Imported {len(virtual_paths)} {game_label} UMAP(s): {created:,} placement(s){missing_note}")
+        missing_note = strings.MESSAGE_MESH_ASSET_S_MISSING.format(count=(len(missing_assets))) if missing_assets else ""
+        report(self, {"INFO"}, strings.MESSAGE_IMPORTED_UMAP_S_PLACEMENT_S.format(count=(len(virtual_paths)), game_label=(game_label), created=(created), missing_note=(missing_note)))
         return {"FINISHED"}
 
     return make_package_map_importer(

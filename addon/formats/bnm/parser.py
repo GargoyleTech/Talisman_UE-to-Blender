@@ -16,6 +16,18 @@ contract.
 
 from __future__ import annotations
 
+if __package__:
+    from ...language import strings
+else:
+    import sys as _language_sys
+    from pathlib import Path as _LanguagePath
+    _language_root = str(_LanguagePath(__file__).resolve().parents[2])
+    _language_sys.path.insert(0, _language_root)
+    try:
+        from language import strings
+    finally:
+        _language_sys.path.remove(_language_root)
+
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -191,11 +203,11 @@ def _unwrap_asset(payload: Any) -> dict[str, Any]:
         payload = payload["bnm"]
     if isinstance(payload, Sequence) and not isinstance(payload, (str, bytes, bytearray)):
         if len(payload) != 1:
-            raise ValueError("Expected a BNM JSON root containing exactly one asset")
+            raise ValueError(strings.MESSAGE_EXPECTED_A_BNM_JSON_ROOT_CONTAINING_EXACTLY_ONE_ASSET)
         payload = payload[0]
     asset = _mapping(payload)
     if not asset:
-        raise ValueError("BNM data does not contain an asset object")
+        raise ValueError(strings.MESSAGE_BNM_DATA_DOES_NOT_CONTAIN_AN_ASSET_OBJECT)
     return asset
 
 
@@ -230,11 +242,11 @@ def parse_bnm(payload: Any) -> BonamikAsset:
     asset_type = _text(asset.get("Type"))
     if asset_type.casefold() != BNM_ASSET_TYPE.casefold():
         raise ValueError(
-            f"Expected {BNM_ASSET_TYPE}, got {asset_type or 'an untyped asset'}"
+            strings.MESSAGE_EXPECTED_GOT.format(BNM_ASSET_TYPE=(BNM_ASSET_TYPE), value=(asset_type or strings.MESSAGE_AN_UNTYPED_ASSET))
         )
     properties = _mapping(asset.get("Properties"))
     if not properties:
-        raise ValueError("BNM asset does not contain a Properties object")
+        raise ValueError(strings.MESSAGE_BNM_ASSET_DOES_NOT_CONTAIN_A_PROPERTIES_OBJECT)
 
     raw_bodies = _records(properties.get("mBodies"))
     parents_by_body_name = {

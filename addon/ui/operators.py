@@ -27,14 +27,14 @@ class OBJECT_OT_add_rmi_surface_material(SQEX_LoggedOperator):
     """Put a fresh RMI_Surface master or trimmed variant in the active slot."""
 
     bl_idname = "object.sqex_add_rmi_surface_material"
-    bl_label = "Add Square Enix RMI Surface Material"
+    bl_label = strings.LABEL_ADD_SQUARE_ENIX_RMI_SURFACE_MATERIAL
     bl_description = (
         strings.SCENE_TOOLS_ADD_RMI_SURFACE_MATERIAL_DESCRIPTION
     )
     bl_options = {"REGISTER", "UNDO"}
 
     variant: StringProperty(
-        name="Variant",
+        name=strings.LABEL_VARIANT,
         description=strings.SCENE_TOOLS_ADD_RMI_SURFACE_MATERIAL_VARIANT,
         default="",
         search=_search_rmi_variants,
@@ -60,7 +60,7 @@ class OBJECT_OT_add_rmi_surface_material(SQEX_LoggedOperator):
                 )
                 switches = ground_truth.get(variant_name)
                 if switches is None:
-                    report(self, {"ERROR"}, "Choose a variant from the search list.")
+                    report(self, {"ERROR"}, strings.MESSAGE_CHOOSE_A_VARIANT_FROM_THE_SEARCH_LIST)
                     return {"CANCELLED"}
                 master = rmi_surface._master_for_switches(switches)
             master_material = rmi_surface._ensure_master(master)
@@ -81,16 +81,16 @@ class OBJECT_OT_add_rmi_surface_material(SQEX_LoggedOperator):
             else:
                 slots.append(material)
                 obj.active_material_index = 0
-            report(self, {"INFO"}, "Added " + material.name)
+            report(self, {"INFO"}, strings.MESSAGE_ADDED + material.name)
             return {"FINISHED"}
         except Exception as exc:
-            report(self, {"ERROR"}, "Could not create RMI surface: " + str(exc))
+            report(self, {"ERROR"}, strings.MESSAGE_COULD_NOT_CREATE_RMI_SURFACE + str(exc))
             return {"CANCELLED"}
 
 
 class ARMATURE_OT_connect_parent_tail_to_bone(SQEX_LoggedOperator):
     bl_idname = "armature.connect_parent_tail_to_bone"
-    bl_label = "Move Parent Tail Here and Connect"
+    bl_label = strings.LABEL_MOVE_PARENT_TAIL_HERE_AND_CONNECT
     bl_description = (
         strings.SCENE_TOOLS_CONNECT_PARENT_TAIL_TO_BONE_DESCRIPTION
     )
@@ -113,7 +113,7 @@ class ARMATURE_OT_connect_parent_tail_to_bone(SQEX_LoggedOperator):
         parent = bone.parent
         parent.tail = bone.head
         bone.use_connect = True
-        report(self, {"INFO"}, f"Connected '{bone.name}' to '{parent.name}' without moving its head")
+        report(self, {"INFO"}, strings.MESSAGE_CONNECTED_TO_WITHOUT_MOVING_ITS_HEAD.format(name=(bone.name), name_2=(parent.name)))
         return {"FINISHED"}
 
 

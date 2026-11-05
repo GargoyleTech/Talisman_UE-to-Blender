@@ -28,17 +28,33 @@ _detected_crisis_core_usmap = Path.home() / "Downloads" / "Crisis Core.usmap"
 
 _DEFAULT_GENERIC_UNREAL_PROFILES = (
     # Stable ID, label, CUE4Parse profile, mappings default, AES default.
-    ("fnaf_security_breach", "Five Nights at Freddy's: Security Breach", "GAME_UE4_27", "n/a", ""),
-    ("fnaf_secret_of_the_mimic", "Five Nights at Freddy's: Secret of the Mimic", "GAME_UE4_27", "n/a", ""),
-    ("amid_evil", "AMID EVIL", "GAME_UE4_27", "n/a", "n/a"),
-    ("anomalous", "Anomalous", "GAME_UE4_27", "n/a", "n/a"),
-    ("hi_fi_rush", "Hi-Fi RUSH", "GAME_UE4_27", "n/a", ""),
-    ("hogwarts_legacy", "Hogwarts Legacy", "GAME_HogwartsLegacy", "n/a", "n/a"),
-    ("moss", "Moss", "GAME_UE4_27", "n/a", "n/a"),
-    ("cosmic_shake", "SpongeBob SquarePants: The Cosmic Shake", "GAME_UE4_27", "n/a", "n/a"),
-    ("ghostrunner", "Ghostrunner", "GAME_UE4_26", "n/a", ""),
-    ("last_flag", "Last Flag", "GAME_UE5_5", "", "n/a"),
-    ("marvel_rivals", "Marvel Rivals", "GAME_MarvelRivals", "", ""),
+    ("fnaf_security_breach", strings.LABEL_PROFILE_FNAF_SECURITY_BREACH, "GAME_UE4_27", "n/a", ""),
+    ("fnaf_secret_of_the_mimic", strings.LABEL_PROFILE_FNAF_SECRET_OF_THE_MIMIC, "GAME_UE4_27", "n/a", ""),
+    ("amid_evil", strings.LABEL_PROFILE_AMID_EVIL, "GAME_UE4_27", "n/a", "n/a"),
+    ("anomalous", strings.LABEL_PROFILE_ANOMALOUS, "GAME_UE4_27", "n/a", "n/a"),
+    ("hi_fi_rush", strings.LABEL_PROFILE_HI_FI_RUSH, "GAME_UE4_27", "n/a", ""),
+    ("hogwarts_legacy", strings.LABEL_PROFILE_HOGWARTS_LEGACY, "GAME_HogwartsLegacy", "n/a", "n/a"),
+    ("moss", strings.LABEL_PROFILE_MOSS, "GAME_UE4_27", "n/a", "n/a"),
+    ("cosmic_shake", strings.LABEL_PROFILE_COSMIC_SHAKE, "GAME_UE4_27", "n/a", "n/a"),
+    ("ghostrunner", strings.LABEL_PROFILE_GHOSTRUNNER, "GAME_UE4_26", "n/a", ""),
+    ("last_flag", strings.LABEL_PROFILE_LAST_FLAG, "GAME_UE5_5", "", "n/a"),
+    ("marvel_rivals", strings.LABEL_PROFILE_MARVEL_RIVALS, "GAME_MarvelRivals", "", ""),
+    ("smite_2", strings.LABEL_PROFILE_SMITE_2, "GAME_UE5_5", "", ""),
+    ("the_finals", strings.LABEL_PROFILE_THE_FINALS, "GAME_TheFinals", "", ""),
+    ("pubg", strings.LABEL_PROFILE_PUBG, "GAME_PlayerUnknownsBattlegrounds", "", ""),
+    ("dragon_quest_xi_s", strings.LABEL_PROFILE_DRAGON_QUEST_XI_S, "GAME_DragonQuestXI", "n/a", "n/a"),
+    ("little_nightmares_ii", strings.LABEL_PROFILE_LITTLE_NIGHTMARES_II, "GAME_UE4_24", "n/a", ""),
+    ("octopath_2", strings.LABEL_PROFILE_OCTOPATH_2, "GAME_UE4_27", "n/a", "n/a"),
+    ("tales_arise", strings.LABEL_PROFILE_TALES_ARISE, "GAME_UE4_20", "n/a", ""),
+    ("stellar_blade", strings.LABEL_PROFILE_STELLAR_BLADE, "GAME_StellarBlade", "", "n/a"),
+    ("octopath_0", strings.LABEL_PROFILE_OCTOPATH_0, "GAME_OctopathTraveler0", "", ""),
+    ("five_laps", strings.LABEL_PROFILE_FIVE_LAPS, "GAME_UE4_27", "n/a", ""),
+    ("tekken_8", strings.LABEL_PROFILE_TEKKEN_8, "GAME_UE5_2", "", "n/a"),
+    ("dispatch", strings.LABEL_PROFILE_DISPATCH, "GAME_UE4_27", "n/a", ""),
+    ("persona_3_reload", strings.LABEL_PROFILE_PERSONA_3_RELOAD, "GAME_UE4_27", "n/a", ""),
+    ("scarlet_nexus", strings.LABEL_PROFILE_SCARLET_NEXUS, "GAME_UE4_25_Plus", "", ""),
+    ("system_shock", strings.LABEL_PROFILE_SYSTEM_SHOCK, "GAME_UE4_27", "n/a", "n/a"),
+    ("terrible_lizards", strings.LABEL_PROFILE_TERRIBLE_LIZARDS, "GAME_UE5_4", "", ""),
 )
 _DEFAULT_FNAF_PROFILE_IDS = frozenset(("fnaf_security_breach", "fnaf_secret_of_the_mimic"))
 _DEFAULT_FNAF_PBR_SLOT_MATCHES = (
@@ -69,6 +85,40 @@ _DEFAULT_GENERIC_PBR_SLOT_MATCHES = {
         ("metalness", "ORM Texture", "B"),
         ("roughness", "ORM Texture", "G"),
     ),
+    "dragon_quest_xi_s": (
+        ("albedo", "DiffuseMap", "R"),
+        ("normal", "NormalMap", "R"),
+    ),
+    "octopath_2": (
+        ("albedo", "ColorMap", "R"),
+        ("normal", "NormalMap", "R"),
+    ),
+    "tales_arise": (
+        ("albedo", "Albedo_Map", "R"),
+        ("albedo", "DiffuseTexture", "R"),
+        ("albedo", "BaseColor", "R"),
+        ("normal", "Normal_Map", "R"),
+        ("normal", "NormalMapTexture", "R"),
+    ),
+    "stellar_blade": (
+        ("albedo", "Basecolor_Texture", "R"),
+        ("normal", "Normal_Texture", "R"),
+    ),
+    "octopath_0": (
+        ("albedo", "ColorMap", "R"),
+        ("albedo", "Diffuse", "R"),
+        ("normal", "NormalMap", "R"),
+    ),
+    "five_laps": (
+        ("albedo", "Color", "R"),
+        ("normal", "Normal", "R"),
+    ),
+    "tekken_8": (
+        ("albedo", "BaseColor_A", "R"),
+        ("albedo", "tx01_BaseColor", "R"),
+        ("normal", "BaseNormal_A", "R"),
+        ("normal", "tx04_Normal", "R"),
+    ),
 }
 _LEGACY_OODLE_PROPERTIES = (
     "remake_oodle_dll",
@@ -78,18 +128,18 @@ _LEGACY_OODLE_PROPERTIES = (
     "kingdom_hearts_0_2_oodle_dll",
 )
 _CHANNEL_ITEMS = (
-    ("R", "Red", strings.PREFERENCES_CHANNEL_R),
-    ("G", "Green", strings.PREFERENCES_CHANNEL_G),
-    ("B", "Blue", strings.PREFERENCES_CHANNEL_B),
-    ("A", "Alpha", strings.PREFERENCES_CHANNEL_A),
+    ("R", strings.LABEL_RED, strings.PREFERENCES_CHANNEL_R),
+    ("G", strings.LABEL_GREEN, strings.PREFERENCES_CHANNEL_G),
+    ("B", strings.LABEL_BLUE, strings.PREFERENCES_CHANNEL_B),
+    ("A", strings.LABEL_ALPHA, strings.PREFERENCES_CHANNEL_A),
 )
 _PBR_SLOT_ITEMS = (
-    ("albedo", "Albedo", strings.PREFERENCES_PBR_SLOT_ALBEDO),
-    ("normal", "Normal", strings.PREFERENCES_PBR_SLOT_NORMAL),
-    ("metalness", "Metalness", strings.PREFERENCES_PBR_SLOT_METALNESS),
-    ("roughness", "Roughness", strings.PREFERENCES_PBR_SLOT_ROUGHNESS),
-    ("alpha", "Alpha", strings.PREFERENCES_PBR_SLOT_ALPHA),
-    ("emission", "Emission Color", strings.PREFERENCES_PBR_SLOT_EMISSION),
+    ("albedo", strings.LABEL_ALBEDO, strings.PREFERENCES_PBR_SLOT_ALBEDO),
+    ("normal", strings.LABEL_NORMAL, strings.PREFERENCES_PBR_SLOT_NORMAL),
+    ("metalness", strings.LABEL_METALNESS, strings.PREFERENCES_PBR_SLOT_METALNESS),
+    ("roughness", strings.LABEL_ROUGHNESS, strings.PREFERENCES_PBR_SLOT_ROUGHNESS),
+    ("alpha", strings.LABEL_ALPHA, strings.PREFERENCES_PBR_SLOT_ALPHA),
+    ("emission", strings.LABEL_EMISSION_COLOR, strings.PREFERENCES_PBR_SLOT_EMISSION),
 )
 _PBR_SLOT_LABELS = {slot: label for slot, label, _description in _PBR_SLOT_ITEMS}
 _PBR_SCALAR_SLOTS = frozenset(("metalness", "roughness", "alpha"))
@@ -123,7 +173,7 @@ def _addon_preferences():
 
 class SQEX_OT_select_usmap(Operator, ImportHelper):
     bl_idname = "preferences.sqex_select_usmap"
-    bl_label = "Select Mappings (.usmap)"
+    bl_label = strings.LABEL_SELECT_MAPPINGS_USMAP
     bl_options = {"INTERNAL"}
 
     filename_ext = ".usmap"
@@ -167,7 +217,7 @@ class SQEX_OT_select_usmap(Operator, ImportHelper):
 
 class SQEX_OT_generate_rebirth_texture_hashes(Operator):
     bl_idname = "preferences.sqex_generate_rebirth_texture_hashes"
-    bl_label = "Generate Texture Hash Lookup"
+    bl_label = strings.LABEL_GENERATE_TEXTURE_HASH_LOOKUP
     bl_description = strings.PREFERENCES_GENERATE_REBIRTH_TEXTURE_HASHES
     bl_options = {"INTERNAL"}
 
@@ -178,7 +228,7 @@ class SQEX_OT_generate_rebirth_texture_hashes(Operator):
             return {"FINISHED"}
         preferences = _addon_preferences()
         if preferences is None:
-            self.report({"ERROR"}, "Talisman preferences are unavailable.")
+            self.report({"ERROR"}, strings.MESSAGE_TALISMAN_PREFERENCES_ARE_UNAVAILABLE)
             return {"CANCELLED"}
         try:
             texture_hashes.start(preferences)
@@ -250,6 +300,7 @@ def _apply_generic_profile_template(profile, template):
     profile.game_version = version
     profile.usmap_path = usmap
     profile.aes_key = aes
+    profile.property_unset("prune_material_textures")
     profile.hidden_object_patterns.clear()
     profile.pbr_slot_matches.clear()
     for _slot, property_name in _PBR_SLOT_LEGACY_PROPERTIES:
@@ -343,9 +394,9 @@ def _generic_profile_editor_items(_operator, _context):
     # prepares the profiles before this menu is shown.
     profiles = preferences.generic_unreal_profiles
     _GENERIC_PROFILE_EDITOR_ITEMS = [
-        (profile.profile_id, profile.name or "Unnamed CUE4Parse Profile", "", index)
+        (profile.profile_id, profile.name or strings.LABEL_UNNAMED_CUE4PARSE_PROFILE, "", index)
         for index, profile in enumerate(profiles)
-    ] or [("", "No Profiles", strings.PREFERENCES_GENERIC_PROFILE_EDITOR_ITEMS, 0)]
+    ] or [("", strings.LABEL_NO_PROFILES, strings.PREFERENCES_GENERIC_PROFILE_EDITOR_ITEMS, 0)]
     # Sort display labels without reordering profiles or their enum numbers.
     _GENERIC_PROFILE_EDITOR_ITEMS.sort(key=lambda item: (item[1].casefold(), item[0]))
     return _GENERIC_PROFILE_EDITOR_ITEMS
@@ -356,12 +407,12 @@ class SQEX_PG_generic_unreal_slot_match(PropertyGroup):
 
     slot: bpy.props.EnumProperty(items=_PBR_SLOT_ITEMS, options={"HIDDEN"})
     parameter: StringProperty(
-        name="Texture Parameter",
+        name=strings.LABEL_TEXTURE_PARAMETER,
         description=strings.PREFERENCES_SLOT_MATCH_PARAMETER,
         default="",
     )
     channel: bpy.props.EnumProperty(
-        name="Channel",
+        name=strings.LABEL_CHANNEL,
         items=_CHANNEL_ITEMS,
         default="R",
     )
@@ -370,8 +421,8 @@ class SQEX_PG_generic_unreal_slot_match(PropertyGroup):
 
 class SQEX_PG_generic_unreal_hide_pattern(PropertyGroup):
     pattern: StringProperty(
-        name="Name Pattern",
-        description="Hide objects whose uasset, actor or component name matches this pattern (case-insensitive; * and ? wildcards supported)",
+        name=strings.LABEL_NAME_PATTERN,
+        description=strings.MESSAGE_HIDE_OBJECTS_WHOSE_UASSET_ACTOR_OR_COMPONENT_NAME_MATCHES_THIS,
     )
 
 
@@ -379,78 +430,83 @@ class SQEX_PG_generic_unreal_profile(PropertyGroup):
     """A reusable CUE4Parse mount configuration for generic UE4 importers."""
 
     profile_id: StringProperty(options={"HIDDEN"})
+    prune_material_textures: BoolProperty(
+        name=strings.LABEL_PRUNE_MATERIAL_TEXTURES,
+        description=strings.PREFERENCES_PRUNE_MATERIAL_TEXTURES,
+        default=False,
+    )
     name: StringProperty(
-        name="Profile Name",
+        name=strings.LABEL_PROFILE_NAME,
         description=strings.PREFERENCES_PROFILE_NAME,
         default="New CUE4Parse Profile",
     )
     game_path: StringProperty(
-        name="Game / Package Folder",
+        name=strings.LABEL_GAME_PACKAGE_FOLDER,
         description=strings.PREFERENCES_PROFILE_GAME_PATH,
         subtype="DIR_PATH",
         default="",
     )
     game_version: bpy.props.EnumProperty(
-        name="CUE4Parse Game Version",
+        name=strings.LABEL_CUE4PARSE_GAME_VERSION,
         items=_generic_profile_game_version_items,
         default=0x041B0000,
         description=strings.PREFERENCES_PROFILE_GAME_VERSION,
     )
     usmap_path: StringProperty(
-        name="Mappings (.usmap)",
+        name=strings.LABEL_MAPPINGS_USMAP,
         description=strings.PREFERENCES_PROFILE_USMAP_PATH,
         default="",
     )
     aes_key: StringProperty(
-        name="AES Key",
+        name=strings.LABEL_AES_KEY,
         description=strings.PREFERENCES_PROFILE_AES_KEY,
         subtype="PASSWORD",
         default="",
     )
     aes_key_unmasked: StringProperty(
-        name="AES Key",
+        name=strings.LABEL_AES_KEY,
         description=strings.PREFERENCES_PROFILE_AES_KEY,
         get=lambda self: self.aes_key,
         set=lambda self, value: setattr(self, "aes_key", value),
         options={"SKIP_SAVE"},
     )
     pbr_albedo_parameter: StringProperty(
-        name="Albedo",
+        name=strings.LABEL_ALBEDO,
         description=strings.PREFERENCES_PROFILE_PBR_ALBEDO_PARAMETER,
         default="",
     )
     pbr_normal_parameter: StringProperty(
-        name="Normal",
+        name=strings.LABEL_NORMAL,
         description=strings.PREFERENCES_PROFILE_PBR_NORMAL_PARAMETER,
         default="",
     )
     pbr_metalness_parameter: StringProperty(
-        name="Metalness",
+        name=strings.LABEL_METALNESS,
         description=strings.PREFERENCES_PROFILE_PBR_METALNESS_PARAMETER,
         default="",
     )
     pbr_metalness_channel: bpy.props.EnumProperty(
-        name="Channel",
+        name=strings.LABEL_CHANNEL,
         items=_CHANNEL_ITEMS,
         default="R",
     )
     pbr_roughness_parameter: StringProperty(
-        name="Roughness",
+        name=strings.LABEL_ROUGHNESS,
         description=strings.PREFERENCES_PROFILE_PBR_ROUGHNESS_PARAMETER,
         default="",
     )
     pbr_roughness_channel: bpy.props.EnumProperty(
-        name="Channel",
+        name=strings.LABEL_CHANNEL,
         items=_CHANNEL_ITEMS,
         default="R",
     )
     pbr_alpha_parameter: StringProperty(
-        name="Alpha",
+        name=strings.LABEL_ALPHA,
         description=strings.PREFERENCES_PROFILE_PBR_ALPHA_PARAMETER,
         default="",
     )
     pbr_alpha_channel: bpy.props.EnumProperty(
-        name="Channel",
+        name=strings.LABEL_CHANNEL,
         items=_CHANNEL_ITEMS,
         default="A",
     )
@@ -463,7 +519,7 @@ class SQEX_PG_generic_unreal_profile(PropertyGroup):
 
 class SQEX_OT_add_generic_unreal_profile(Operator):
     bl_idname = "preferences.sqex_add_generic_unreal_profile"
-    bl_label = "Add CUE4Parse Profile"
+    bl_label = strings.LABEL_ADD_CUE4PARSE_PROFILE
     bl_options = {"INTERNAL"}
 
     def execute(self, _context):
@@ -481,7 +537,7 @@ class SQEX_OT_add_generic_unreal_profile(Operator):
 
 class SQEX_OT_remove_generic_unreal_profile(Operator):
     bl_idname = "preferences.sqex_remove_generic_unreal_profile"
-    bl_label = "Remove CUE4Parse Profile"
+    bl_label = strings.LABEL_REMOVE_CUE4PARSE_PROFILE
     bl_options = {"INTERNAL"}
 
     profile_id: StringProperty(options={"HIDDEN"})
@@ -510,7 +566,7 @@ def _generic_profile_by_id(preferences, profile_id):
 
 class SQEX_OT_reset_generic_unreal_profile(Operator):
     bl_idname = "preferences.sqex_reset_generic_unreal_profile"
-    bl_label = "Reset Profile to Template"
+    bl_label = strings.LABEL_RESET_PROFILE_TO_TEMPLATE
     bl_description = strings.PREFERENCES_RESET_GENERIC_PROFILE
     bl_options = {"INTERNAL"}
 
@@ -521,7 +577,7 @@ class SQEX_OT_reset_generic_unreal_profile(Operator):
         preferences = _addon_preferences()
         profile = _generic_profile_by_id(preferences, self.profile_id) if preferences else None
         if template is None or profile is None:
-            self.report({"WARNING"}, "This profile has no available shipped template.")
+            self.report({"WARNING"}, strings.MESSAGE_THIS_PROFILE_HAS_NO_AVAILABLE_SHIPPED_TEMPLATE)
             return {"CANCELLED"}
         from ..formats.unreal_mesh import profile_test
 
@@ -532,7 +588,7 @@ class SQEX_OT_reset_generic_unreal_profile(Operator):
 
 class SQEX_OT_edit_generic_unreal_hide_pattern(Operator):
     bl_idname = "preferences.sqex_edit_generic_unreal_hide_pattern"
-    bl_label = "Edit Default Hide Patterns"
+    bl_label = strings.LABEL_EDIT_DEFAULT_HIDE_PATTERNS
     bl_options = {"INTERNAL"}
 
     profile_id: StringProperty(options={"HIDDEN"})
@@ -554,7 +610,7 @@ class SQEX_OT_edit_generic_unreal_hide_pattern(Operator):
 
 class SQEX_OT_add_generic_unreal_pbr_slot_match(Operator):
     bl_idname = "preferences.sqex_add_generic_unreal_pbr_slot_match"
-    bl_label = "Add PBR Slot Match"
+    bl_label = strings.LABEL_ADD_PBR_SLOT_MATCH
     bl_options = {"INTERNAL"}
 
     profile_id: StringProperty(options={"HIDDEN"})
@@ -580,7 +636,7 @@ class SQEX_OT_add_generic_unreal_pbr_slot_match(Operator):
 
 class SQEX_OT_remove_generic_unreal_pbr_slot_match(Operator):
     bl_idname = "preferences.sqex_remove_generic_unreal_pbr_slot_match"
-    bl_label = "Remove PBR Slot Match"
+    bl_label = strings.LABEL_REMOVE_PBR_SLOT_MATCH
     bl_options = {"INTERNAL"}
 
     profile_id: StringProperty(options={"HIDDEN"})
@@ -604,7 +660,7 @@ class SQEX_OT_remove_generic_unreal_pbr_slot_match(Operator):
 
 class SQEX_OT_move_generic_unreal_pbr_slot_match(Operator):
     bl_idname = "preferences.sqex_move_generic_unreal_pbr_slot_match"
-    bl_label = "Move PBR Slot Match"
+    bl_label = strings.LABEL_MOVE_PBR_SLOT_MATCH
     bl_options = {"INTERNAL"}
 
     profile_id: StringProperty(options={"HIDDEN"})
@@ -643,7 +699,7 @@ def _draw_pbr_slot_matches(layout, profile, slot):
     """Draw an ordered, editable match list for one conventional PBR slot."""
     slot_box = layout.box()
     header = slot_box.row(align=True)
-    header.label(text=f"{_PBR_SLOT_LABELS[slot]} Matches")
+    header.label(text=strings.LABEL_MATCHES.format(value=(_PBR_SLOT_LABELS[slot])))
     add = header.operator(
         SQEX_OT_add_generic_unreal_pbr_slot_match.bl_idname,
         text="",
@@ -654,11 +710,11 @@ def _draw_pbr_slot_matches(layout, profile, slot):
 
     indexes = _slot_match_indexes(profile, slot)
     if not indexes:
-        slot_box.label(text="No parameter names configured.", icon="INFO")
+        slot_box.label(text=strings.LABEL_NO_PARAMETER_NAMES_CONFIGURED, icon="INFO")
     for position, match_index in enumerate(indexes):
         match = profile.pbr_slot_matches[match_index]
         row = slot_box.row(align=True)
-        row.label(text=f"{position + 1}.")
+        row.label(text=strings.LABEL_TEXT.format(value=(position + 1)))
         row.prop(match, "parameter", text="")
         if slot in _PBR_SCALAR_SLOTS:
             _draw_pbr_channel_buttons(row, match)
@@ -696,7 +752,7 @@ def _draw_pbr_slot_matches(layout, profile, slot):
 
 class SQEX_OT_test_generic_unreal_profile(Operator):
     bl_idname = "preferences.sqex_test_generic_unreal_profile"
-    bl_label = "Test Profile"
+    bl_label = strings.LABEL_TEST_PROFILE
     bl_description = strings.PREFERENCES_TEST_GENERIC_PROFILE
     bl_options = {"INTERNAL"}
 
@@ -711,7 +767,7 @@ class SQEX_OT_test_generic_unreal_profile(Operator):
         preferences = _addon_preferences()
         profile = _generic_profile_by_id(preferences, self.profile_id) if preferences else None
         if profile is None:
-            self.report({"ERROR"}, "The selected profile is no longer available.")
+            self.report({"ERROR"}, strings.MESSAGE_THE_SELECTED_PROFILE_IS_NO_LONGER_AVAILABLE)
             return {"CANCELLED"}
         try:
             profile_test.start(preferences, profile)
@@ -725,15 +781,22 @@ class SQEX_OT_edit_generic_unreal_profiles(Operator):
     """Edit one reusable generic Unreal CUE4Parse profile at a time."""
 
     bl_idname = "preferences.sqex_edit_generic_unreal_profiles"
-    bl_label = "Generic Unreal CUE4Parse Profiles"
+    bl_label = strings.LABEL_GENERIC_UNREAL_CUE4PARSE_PROFILES
 
     profile_id: bpy.props.EnumProperty(
-        name="Profile",
+        name=strings.LABEL_PROFILE,
         items=_generic_profile_editor_items,
         default=0,
     )
+    show_aes_key: BoolProperty(
+        name=strings.LABEL_REVEAL_AES_KEY,
+        description=strings.MESSAGE_SHOW_OR_HIDE_THE_AES_KEY_IN_THIS_EDITOR,
+        default=False,
+        options={"SKIP_SAVE"},
+    )
 
     def invoke(self, context, _event):
+        self.show_aes_key = False
         preferences = _addon_preferences()
         profiles = ensure_generic_unreal_profiles(preferences)
         if not profiles:
@@ -752,7 +815,7 @@ class SQEX_OT_edit_generic_unreal_profiles(Operator):
         # dialog's layout if an operator mutates preferences while drawing.
         profiles = preferences.generic_unreal_profiles if preferences else ()
         if not profiles:
-            layout.label(text="Add a profile to begin.", icon="INFO")
+            layout.label(text=strings.LABEL_ADD_A_PROFILE_TO_BEGIN, icon="INFO")
             return
         profile = next(
             (item for item in profiles if item.profile_id == self.profile_id),
@@ -770,41 +833,43 @@ class SQEX_OT_edit_generic_unreal_profiles(Operator):
 
         if any(item[0] == profile.profile_id for item in _DEFAULT_GENERIC_UNREAL_PROFILES):
             reset = layout.operator(SQEX_OT_reset_generic_unreal_profile.bl_idname,
-                                    text="Reset to Template", icon="LOOP_BACK")
+                                    text=strings.LABEL_RESET_TO_TEMPLATE, icon="LOOP_BACK")
             reset.profile_id = profile.profile_id
 
         layout.prop(profile, "name")
         layout.prop(profile, "game_path")
         layout.prop(profile, "game_version")
         _draw_usmap_path(layout, profile, "usmap_path", profile_id=profile.profile_id)
-        # Keep the not-applicable marker readable and editable; real keys stay masked.
-        layout.prop(profile, "aes_key_unmasked" if profile.aes_key.strip().casefold() == "n/a" else "aes_key")
+        # Keep the not-applicable marker readable and editable.
+        aes_row = layout.row(align=True)
+        aes_row.prop(profile, "aes_key_unmasked" if self.show_aes_key or profile.aes_key.strip().casefold() == "n/a" else "aes_key")
+        aes_row.prop(self, "show_aes_key", text="", icon="HIDE_OFF" if self.show_aes_key else "HIDE_ON", toggle=True)
 
         from ..formats.unreal_mesh import profile_test
 
         testing = profile_test.running(profile.profile_id)
         test = layout.operator(
             SQEX_OT_test_generic_unreal_profile.bl_idname,
-            text="Cancel Profile Test" if testing else "Test Profile (Skeletal Mesh)",
+            text=strings.LABEL_CANCEL_PROFILE_TEST if testing else strings.LABEL_TEST_PROFILE_SKELETAL_MESH,
             icon="CANCEL" if testing else "VIEWZOOM",
         )
         test.profile_id = profile.profile_id
         if testing:
-            layout.label(text="Searching packages for a readable skeletal mesh...", icon="TIME")
+            layout.label(text=strings.LABEL_SEARCHING_PACKAGES_FOR_A_READABLE_SKELETAL_MESH, icon="TIME")
         previous = profile_test.RESULTS.get(profile.profile_id)
         if previous:
             if previous[0] == profile_test.configuration(preferences, profile)[2]:
                 profile_test.draw_result(layout, previous[1])
             else:
-                layout.label(text="Profile settings changed. Run the test again.", icon="INFO")
+                layout.label(text=strings.LABEL_PROFILE_SETTINGS_CHANGED_RUN_THE_TEST_AGAIN, icon="INFO")
 
         filtering = layout.box()
         header = filtering.row(align=True)
-        header.label(text="Hide Objects by Default", icon="HIDE_ON")
+        header.label(text=strings.LABEL_HIDE_OBJECTS_BY_DEFAULT, icon="HIDE_ON")
         add = header.operator(SQEX_OT_edit_generic_unreal_hide_pattern.bl_idname, text="", icon="ADD")
         add.profile_id = profile.profile_id
-        filtering.label(text="Match uasset, actor or component names; * and ? wildcards.")
-        filtering.label(text="Case-insensitive. Applied on import to viewport and render.")
+        filtering.label(text=strings.LABEL_MATCH_UASSET_ACTOR_OR_COMPONENT_NAMES_AND_WILDCARDS)
+        filtering.label(text=strings.LABEL_CASE_INSENSITIVE_APPLIED_ON_IMPORT_TO_VIEWPORT_AND_RENDER)
         for index, item in enumerate(profile.hidden_object_patterns):
             row = filtering.row(align=True)
             row.prop(item, "pattern", text="")
@@ -813,12 +878,13 @@ class SQEX_OT_edit_generic_unreal_profiles(Operator):
             remove.pattern_index = index
 
         mapping_box = layout.box()
-        mapping_box.label(text="PBR Slot Mapping")
+        mapping_box.label(text=strings.LABEL_PBR_SLOT_MAPPING)
         mapping_box.label(
-            text="The first configured name found in a material wins. Use arrows to set its priority.",
+            text=strings.LABEL_THE_FIRST_CONFIGURED_NAME_FOUND_IN_A_MATERIAL_WINS_USE_ARROWS,
             icon="INFO",
         )
-        mapping_box.label(text="Use * for any characters, e.g. BaseColor* or *Normal* (case-insensitive).")
+        mapping_box.label(text=strings.LABEL_USE_FOR_ANY_CHARACTERS_E_G_BASECOLOR_OR_NORMAL_CASE_INSENSITIV)
+        mapping_box.prop(profile, "prune_material_textures")
         _draw_pbr_slot_matches(mapping_box, profile, "albedo")
         _draw_pbr_slot_matches(mapping_box, profile, "normal")
         _draw_pbr_slot_matches(mapping_box, profile, "metalness")
@@ -859,7 +925,7 @@ def _draw_game_path_settings(
         _draw_usmap_path(box, preferences, profile.usmap_property)
     else:
         box.label(
-            text=f"Uses the built-in {profile.engine_label} profile; no .usmap is used.",
+            text=strings.LABEL_USES_THE_BUILT_IN_PROFILE_NO_USMAP_IS_USED.format(engine_label=(profile.engine_label)),
             icon="INFO",
         )
     if profile.aes_key_property:
@@ -873,34 +939,34 @@ class SQEX_ImportPreferences(AddonPreferences):
     bl_idname = addon_package_name(__package__)
 
     show_remake_settings: BoolProperty(
-        name="Show Remake Intergrade Settings",
+        name=strings.LABEL_SHOW_REMAKE_INTERGRADE_SETTINGS,
         description=strings.PREFERENCES_SHOW_REMAKE_SETTINGS,
         default=False,
     )
     show_rebirth_settings: BoolProperty(
-        name="Show Rebirth Settings",
+        name=strings.LABEL_SHOW_REBIRTH_SETTINGS,
         description=strings.PREFERENCES_SHOW_REBIRTH_SETTINGS,
         default=False,
     )
     show_crisis_core_settings: BoolProperty(
-        name="Show Crisis Core Reunion Settings",
+        name=strings.LABEL_SHOW_CRISIS_CORE_REUNION_SETTINGS,
         description=strings.PREFERENCES_SHOW_CRISIS_CORE_SETTINGS,
         default=False,
     )
     show_kingdom_hearts_iii_settings: BoolProperty(
-        name="Show Kingdom Hearts III Settings",
+        name=strings.LABEL_SHOW_KINGDOM_HEARTS_III_SETTINGS,
         description=strings.PREFERENCES_SHOW_KINGDOM_HEARTS_III_SETTINGS,
         default=False,
     )
     show_kingdom_hearts_0_2_settings: BoolProperty(
-        name="Show Kingdom Hearts 0.2 Settings",
+        name=strings.LABEL_SHOW_KINGDOM_HEARTS_0_2_SETTINGS,
         description=(
             strings.PREFERENCES_SHOW_KINGDOM_HEARTS_0_2_SETTINGS
         ),
         default=False,
     )
     oodle_dll: StringProperty(
-        name="Oodle DLL",
+        name=strings.LABEL_OODLE_DLL,
         description=strings.PREFERENCES_OODLE_DLL,
         subtype="FILE_PATH",
         default="",
@@ -912,53 +978,63 @@ class SQEX_ImportPreferences(AddonPreferences):
     texture_browser_last_game: StringProperty(default="NONE", options={"HIDDEN"})
 
     remake_install_root: StringProperty(
-        name="Remake Intergrade Install Folder",
+        name=strings.LABEL_REMAKE_INTERGRADE_INSTALL_FOLDER,
         description=strings.PREFERENCES_REMAKE_INSTALL_ROOT,
         subtype="DIR_PATH",
         default="",
     )
     remake_usmap_path: StringProperty(
-        name="Remake Mapping File",
+        name=strings.LABEL_REMAKE_MAPPING_FILE,
         description=(
             strings.PREFERENCES_REMAKE_USMAP_PATH
         ),
         default=str(_detected_remake_usmap) if _detected_remake_usmap.is_file() else "",
     )
     remake_aes_key: StringProperty(
-        name="Remake AES Key",
+        name=strings.LABEL_REMAKE_AES_KEY,
         description=strings.PREFERENCES_REMAKE_AES_KEY,
         subtype="PASSWORD",
         default="",
     )
     rebirth_install_root: StringProperty(
-        name="Rebirth Install Folder",
+        name=strings.LABEL_REBIRTH_INSTALL_FOLDER,
         description=strings.PREFERENCES_REBIRTH_INSTALL_ROOT,
         subtype="DIR_PATH",
         default="",
     )
     rebirth_usmap_path: StringProperty(
-        name="Rebirth Mapping File",
+        name=strings.LABEL_REBIRTH_MAPPING_FILE,
         description=strings.PREFERENCES_REBIRTH_USMAP_PATH,
         default="",
     )
+    rebirth_import_auto_gen_collision: BoolProperty(
+        name=strings.LABEL_IMPORT_AUTOGENCOLLISION_MAPS,
+        description=strings.PREFERENCES_REBIRTH_IMPORT_AUTO_GEN_COLLISION,
+        default=False,
+    )
+    rebirth_import_collision_geometry: BoolProperty(
+        name=strings.LABEL_IMPORT_COOKED_COLLISION_GEOMETRY,
+        description=strings.PREFERENCES_REBIRTH_IMPORT_COLLISION_GEOMETRY,
+        default=True,
+    )
     rebirth_import_all_material_switches: BoolProperty(
-        name="Always Import All Material Switches",
+        name=strings.LABEL_ALWAYS_IMPORT_ALL_MATERIAL_SWITCHES,
         description=strings.PREFERENCES_REBIRTH_IMPORT_ALL_MATERIAL_SWITCHES,
         default=False,
     )
     rebirth_replace_empty_image_textures: BoolProperty(
-        name="Replace Empty Image Textures with Color Constants",
+        name=strings.LABEL_REPLACE_EMPTY_IMAGE_TEXTURES_WITH_COLOR_CONSTANTS,
         description=strings.PREFERENCES_REBIRTH_REPLACE_EMPTY_IMAGE_TEXTURES,
         default=False,
     )
     crisis_core_install_root: StringProperty(
-        name="Crisis Core Reunion Install Folder",
+        name=strings.LABEL_CRISIS_CORE_REUNION_INSTALL_FOLDER,
         description=strings.PREFERENCES_CRISIS_CORE_INSTALL_ROOT,
         subtype="DIR_PATH",
         default="",
     )
     crisis_core_usmap_path: StringProperty(
-        name="Crisis Core Mapping File",
+        name=strings.LABEL_CRISIS_CORE_MAPPING_FILE,
         description=strings.PREFERENCES_CRISIS_CORE_USMAP_PATH,
         default=(
             str(_detected_crisis_core_usmap)
@@ -967,31 +1043,31 @@ class SQEX_ImportPreferences(AddonPreferences):
         ),
     )
     kingdom_hearts_iii_install_root: StringProperty(
-        name="Kingdom Hearts III Game Folder",
+        name=strings.LABEL_KINGDOM_HEARTS_III_GAME_FOLDER,
         description=strings.PREFERENCES_KINGDOM_HEARTS_III_INSTALL_ROOT,
         subtype="DIR_PATH",
         default="",
     )
     kingdom_hearts_iii_aes_key: StringProperty(
-        name="AES Key",
+        name=strings.LABEL_AES_KEY,
         description=strings.PREFERENCES_KINGDOM_HEARTS_III_AES_KEY,
         subtype="PASSWORD",
         default="",
     )
     kingdom_hearts_0_2_install_root: StringProperty(
-        name="Kingdom Hearts 0.2 Game Folder",
+        name=strings.LABEL_KINGDOM_HEARTS_0_2_GAME_FOLDER,
         description=strings.PREFERENCES_KINGDOM_HEARTS_0_2_INSTALL_ROOT,
         subtype="DIR_PATH",
         default="",
     )
     kingdom_hearts_0_2_aes_key: StringProperty(
-        name="AES Key",
+        name=strings.LABEL_AES_KEY,
         description=strings.PREFERENCES_KINGDOM_HEARTS_0_2_AES_KEY,
         subtype="PASSWORD",
         default="",
     )
     map_scale_factor: FloatProperty(
-        name="Map Scale",
+        name=strings.LABEL_MAP_SCALE,
         description=strings.PREFERENCES_MAP_SCALE_FACTOR,
         default=0.01,
         min=0.0001,
@@ -1000,32 +1076,32 @@ class SQEX_ImportPreferences(AddonPreferences):
         soft_max=10.0,
     )
     offset_mec_opposite_faces: BoolProperty(
-        name="Offset MEC Opposite Faces",
+        name=strings.LABEL_OFFSET_MEC_OPPOSITE_FACES,
         description=(
             strings.PREFERENCES_OFFSET_MEC_OPPOSITE_FACES
         ),
         default=True,
     )
     game_texture_root: StringProperty(
-        name="Texture Content Root",
+        name=strings.LABEL_TEXTURE_CONTENT_ROOT,
         description=strings.PREFERENCES_GAME_TEXTURE_ROOT,
         default="",
         subtype="DIR_PATH",
     )
     texture_extension: StringProperty(
-        name="Texture Extension",
+        name=strings.LABEL_TEXTURE_EXTENSION_9FC2115F,
         description=strings.PREFERENCES_TEXTURE_EXTENSION,
         default="dds",
     )
     texture_match_by_filename: BoolProperty(
-        name="Match Textures by Filename Only",
+        name=strings.LABEL_MATCH_TEXTURES_BY_FILENAME_ONLY,
         description=(
             strings.PREFERENCES_TEXTURE_MATCH_BY_FILENAME
         ),
         default=False,
     )
     last_import_settings_json: StringProperty(
-        name="Last Import Settings",
+        name=strings.LABEL_LAST_IMPORT_SETTINGS,
         description=strings.PREFERENCES_LAST_IMPORT_SETTINGS_JSON,
         default="{}",
         options={"HIDDEN"},
@@ -1047,6 +1123,10 @@ class SQEX_ImportPreferences(AddonPreferences):
         if self.show_rebirth_settings:
             rebirth_box.prop(self, "map_scale_factor")
             rebirth_box.prop(self, "offset_mec_opposite_faces")
+            rebirth_box.prop(self, "rebirth_import_auto_gen_collision")
+            collision_row = rebirth_box.row()
+            collision_row.enabled = self.rebirth_import_auto_gen_collision
+            collision_row.prop(self, "rebirth_import_collision_geometry")
             rebirth_box.prop(self, "rebirth_import_all_material_switches")
             rebirth_box.prop(self, "rebirth_replace_empty_image_textures")
         _draw_game_path_settings(
@@ -1066,31 +1146,31 @@ class SQEX_ImportPreferences(AddonPreferences):
         )
 
         texture_box = layout.box()
-        texture_box.label(text="Rebirth Massive Environment Textures (Loose files only. Ignore for package imports.)")
+        texture_box.label(text=strings.LABEL_REBIRTH_MASSIVE_ENVIRONMENT_TEXTURES_LOOSE_FILES_ONLY_IGNORE_F)
         texture_box.prop(self, "game_texture_root")
         row = texture_box.row()
-        row.label(text="Extension:")
+        row.label(text=strings.LABEL_EXTENSION)
         row.prop(self, "texture_extension", text="")
         texture_box.prop(self, "texture_match_by_filename")
         from ..formats.mec import texture_hashes
         generating = texture_hashes.running()
         texture_box.operator(
             SQEX_OT_generate_rebirth_texture_hashes.bl_idname,
-            text="Cancel Hash Generation" if generating else "Generate Texture Hash Lookup",
+            text=strings.LABEL_CANCEL_HASH_GENERATION if generating else strings.LABEL_GENERATE_TEXTURE_HASH_LOOKUP,
             icon="CANCEL" if generating else "FILE_REFRESH",
         )
-        texture_box.label(text="Optional: uses the Rebirth game folder, mappings and shared Oodle DLL above.")
+        texture_box.label(text=strings.LABEL_OPTIONAL_USES_THE_REBIRTH_GAME_FOLDER_MAPPINGS_AND_SHARED_OODL)
         if texture_hashes.STATUS:
             for line in textwrap.wrap(texture_hashes.STATUS, width=85):
                 texture_box.label(text=line)
         elif texture_hashes.cache_path().is_file():
-            texture_box.label(text="Generated texture lookup is available.", icon="CHECKMARK")
+            texture_box.label(text=strings.LABEL_GENERATED_TEXTURE_LOOKUP_IS_AVAILABLE, icon="CHECKMARK")
         else:
-            texture_box.label(text="No generated lookup. Direct package imports do not need one.", icon="INFO")
+            texture_box.label(text=strings.LABEL_NO_GENERATED_LOOKUP_DIRECT_PACKAGE_IMPORTS_DO_NOT_NEED_ONE, icon="INFO")
 
         layout.operator(
             SQEX_OT_edit_generic_unreal_profiles.bl_idname,
-            text="Edit Generic Unreal CUE4Parse Profiles",
+            text=strings.LABEL_EDIT_GENERIC_UNREAL_CUE4PARSE_PROFILES,
             icon="PREFERENCES",
         )
 

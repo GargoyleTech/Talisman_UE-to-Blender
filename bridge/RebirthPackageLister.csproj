@@ -19,6 +19,10 @@
     <Compile Remove="AnimationTests\**\*.cs" />
     <Compile Remove="TextureTests\**\*.cs" />
     <Compile Remove="GeometryTests\**\*.cs" />
+    <Compile Remove="InstanceTests\**\*.cs" />
+    <Compile Remove="CollisionTests\**\*.cs" />
+    <Compile Remove="MaterialPruningTests\**\*.cs" />
+    <Compile Remove="MorphTests\**\*.cs" />
     <PackageReference Include="CUE4Parse" Version="1.2.2.202610" />
     <PackageReference Include="CUE4Parse-Conversion" Version="1.2.2.202610" />
   </ItemGroup>

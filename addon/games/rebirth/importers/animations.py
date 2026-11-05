@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from ....language import strings
+
 import math
 from typing import Iterable
 
@@ -20,7 +22,7 @@ from ..profile import PROFILE
 
 
 _ANIMATION_BROWSER = package_browser.make_state(
-    "compatible AnimSequence assets",
+    strings.LABEL_COMPATIBLE_ANIMSEQUENCE_ASSETS,
     initial_directory="End/Content",
     file_icon="ARMATURE_DATA",
 )
@@ -218,10 +220,10 @@ def import_animation_asset(
     same conversion path.
     """
     if armature.type != 'ARMATURE':
-        raise ValueError("Animation targets must be armature objects.")
+        raise ValueError(strings.MESSAGE_ANIMATION_TARGETS_MUST_BE_ARMATURE_OBJECTS)
     skeleton_path = _selected_armature_skeleton_path(armature)
     if not skeleton_path:
-        raise ValueError(f"'{armature.name}' has no Rebirth Skeleton source.")
+        raise ValueError(strings.MESSAGE_HAS_NO_REBIRTH_SKELETON_SOURCE.format(name=(armature.name)))
     scene = scene or bpy.context.scene
     source_fps = float(animation.get("framesPerSecond") or 0.0)
     if source_fps <= 0.0:
@@ -322,7 +324,7 @@ def import_animation_asset(
 
     if not key_count:
         bpy.data.actions.remove(action)
-        raise ValueError("No animation tracks matched bones on the selected armature.")
+        raise ValueError(strings.MESSAGE_NO_ANIMATION_TRACKS_MATCHED_BONES_ON_THE_SELECTED_ARMATURE)
     action.frame_start = start_frame
     action.frame_end = start_frame + max(0.0, float(animation.get("duration") or 0.0) * scene_fps)
     if replace_current_action:
@@ -336,14 +338,14 @@ def import_animation_asset(
 def _configured_paths(context):
     preferences = game_packages._preferences(context)
     if preferences is None:
-        raise RuntimeError("The add-on preferences are unavailable.")
+        raise RuntimeError(strings.MESSAGE_THE_ADD_ON_PREFERENCES_ARE_UNAVAILABLE)
     return PROFILE.paths_from_preferences(preferences, bpy.path.abspath)
 
 
 def _compatible_paths(context, armature):
     skeleton_path = _selected_armature_skeleton_path(armature)
     if not skeleton_path:
-        raise ValueError("The selected armature has no package Skeleton source. Import a package Skeleton first.")
+        raise ValueError(strings.MESSAGE_THE_SELECTED_ARMATURE_HAS_NO_PACKAGE_SKELETON_SOURCE_IMPORT_A)
     paths = _configured_paths(context)
     return game_packages.refresh_animation_index(
         paths.install_root, paths.oodle_dll, paths.usmap_path, skeleton_path,
@@ -353,7 +355,7 @@ def _compatible_paths(context, armature):
 
 FF7R_REBIRTH_OT_apply_animation_game_packages = make_animation_importer(
     class_name="FF7R_REBIRTH_OT_apply_animation_game_packages", module_name=__name__,
-    bl_idname="object.ff7r_rebirth_apply_animation_game_packages", game_name="Rebirth",
+    bl_idname="object.ff7r_rebirth_apply_animation_game_packages", game_name=strings.LABEL_REBIRTH,
     profile=PROFILE, configured_paths=_configured_paths, compatible_paths=_compatible_paths,
     import_animation=import_animation_asset, browser=_ANIMATION_BROWSER,
     rest_tolerance=REST_CONVENTION_TOLERANCE,

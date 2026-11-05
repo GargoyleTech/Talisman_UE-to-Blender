@@ -12,14 +12,17 @@ game/profile dropdown, package folder browser with checkbox multiselect, and
 asynchronous texture previews. Checked textures load into separate shader nodes
 with packed images. See [the texture browser guide](formats/unreal_package/README_TEXTURE_BROWSER.md).
 
-Hover text is collected in [language/](language/README.md). The master
-`language/tooltips.py` imports categorized text variables, with comments naming
-the menus and controls that use them. Edit those category files to review or
-revise tooltips; shared items reuse one definition.
+Interface labels, messages, and tooltips are collected in
+[language/](language/README.md). The guide explains how to edit the catalog for
+a translated fork; shared controls reuse the same text definitions.
 
 - **Niagara mesh resources:** in the Rebirth section of `File > Import > Talisman > FF7R`, **Niagara (Mesh resources)** imports one object per distinct referenced mesh/material combination, sharing geometry across material variants. Materials use the generic Unreal pipeline with packed textures. Source meshes remain at the origin; particle simulation, sprite renderers and Geometry Nodes are not created. Emitter/renderer source relationships are retained for future parser work. See [Niagara resources](formats/niagara/README.md).
 
 - **Generic Unreal mesh and UMAP importers:** `File > Import > Talisman > Generic UE4 > Static mesh`, **Skeletal mesh**, and **UMAP** use the same editable CUE4Parse game profiles from the add-on preferences. A profile holds the game/package folder, CUE4Parse engine/game version, optional `.usmap`, AES key, and optional PBR texture-parameter mappings; one Oodle library path at the top of the preferences is shared by every CUE4Parse importer. Each asset type has its own dialog and remembered options. Use **Load / Refresh Asset List**, then select assets in the browser. Conventional geometry, normals, UVs, colors, material sections, skin weights, and mesh reference skeletons use the shared import pipeline. Each material contains an unconnected Material Output and unlinked Image Texture nodes for discovered texture parameters and references from its parent/material-function packages. Images are packed; unavailable textures retain labelled empty nodes. Each PBR slot supports an ordered list of Unreal texture-parameter names; the first name found is used. Every Metalness, Roughness, and Alpha name match has its own explicitly labelled R/G/B/A channel setting. Emission Color accepts an ordered texture-parameter match list; a matched texture connects its Color output to Principled Emission Color and sets Emission Strength to 1.0. KDI, physics, or title rig controls are not generated. Source identities keep materials and images from different game installations separate. Custom mesh layouts and textures CUE4Parse cannot decode remain unsupported.
+
+  **SMITE 2** uses `GAME_UE5_5`; **THE FINALS** uses `GAME_TheFinals`. Both templates require you to supply the game folder, AES key and compatible `.usmap`. For the tested THE FINALS installation, `5.7.4-1432394+discovery_12.00.x-Discovery.usmap` cleared parser errors in all 236 sampled classes and recovered all 263 formerly empty fractured-mesh placements in HeavyHitters. Other scenes still contain components without mesh references; SMITE 2 retains its earlier partial decoding limits. The comparison and validation scope are documented in [SMITE_2_AND_THE_FINALS.md](../bridge/SMITE_2_AND_THE_FINALS.md).
+
+  **PUBG: BATTLEGROUNDS** uses `GAME_PlayerUnknownsBattlegrounds` and requires an AES key. Tested body meshes and map geometry worked without mappings, but keep `TslGame.usmap` selected for native custom-component coverage such as the supported box-reflection-probe subclass. See [PUBG.md](../bridge/PUBG.md) for the tested assets and limits.
 
   Texture-parameter mappings ignore case and support `*` for zero or more characters: `BaseColor*`, `*Normal*`, and `ORM*` can match families of parameter names. Patterns match the whole parameter name; other characters are literal. The first configured matching entry wins, using the first discovered parameter if its pattern matches several. Scalar channel settings belong to each entry and also apply to wildcard matches.
 
@@ -31,9 +34,11 @@ revise tooltips; shared items reuse one definition.
   **Last Flag** is also included with `GAME_UE5_5`, `n/a` for AES, and an empty mappings field: select a `.usmap` matching your game build. Its PBR defaults include character/environment alternatives (`Base Color Texture` / `Base Color`, `Normal Texture` / `Normal`) and `ORM Texture` green for roughness, blue for metalness. The preset leaves the game folder blank and does not bundle game mappings.
   **Marvel Rivals** uses the dedicated `GAME_MarvelRivals` profile (UE5.3). It requires both a matching `.usmap` and an AES key; the template leaves these inputs and the game folder blank. Select your own mappings and enter the key before testing or importing. Game mappings and keys are not bundled.
 
+  Listed profiles also include **DRAGON QUEST XI S**, **Little Nightmares II**, **OCTOPATH TRAVELER II**, **Tales of Arise**, **Stellar Blade**, **OCTOPATH TRAVELER 0**, **Five Laps at Freddy's**, and **TEKKEN 8**. Their tested CUE4Parse settings and observed base-color/normal parameter matches are preset; required paths, mappings and keys remain editable user inputs. Profile names omit “Demo,” while compatibility evidence and the class audit identify the tested demo builds. See [profile settings and every observed map component](formats/ue_map/README_GAME_PROFILES.md), including sprite, spline-deformation and partial component-decoding limits. Release builds and their AES keys were not tested.
+
   Shipped profiles have a **Reset to Template** button in the profile editor. It restores the current template's name, CUE4Parse version, mappings/key defaults and PBR slot mappings, clears the game folder and any entered key, and cancels a running profile test. Custom profiles have no reset button. The shared Oodle setting is unchanged.
 
-  **Generic UMAPs** support multi-map batches, shared StaticMesh/SkeletalMesh datablocks, skeletal armatures and weights, component parent transforms, native instanced meshes/foliage, per-component material overrides, point/spot/rectangular area lights, editable text, and optional reflection probes. Every map receives its own collection and origin. Enable **Recursively import streaming levels** to include referenced sublevels once per batch; this route does not execute Blueprints, apply spline deformation, reconstruct landscape terrain, or import animations. Unsupported/missing texture references remain labelled empty image nodes. Compressed images stay DDS; ordinary grayscale/RGBA images use PNG, with HDR output when available.
+  **Generic UMAPs** support multi-map batches, shared StaticMesh/SkeletalMesh datablocks, skeletal armatures and weights, component parent transforms, native instanced meshes/foliage, per-component material overrides, point/spot/rectangular area lights, editable text, and optional reflection probes. Every map receives its own collection and origin. Enable **Recursively import streaming levels** to include referenced sublevels once per batch; this route does not execute Blueprints, reconstruct landscape terrain, or import animations. Blender 5.x spline-mesh sources receive the authored deformation node group described below. Unsupported/missing texture references remain labelled empty image nodes. Compressed images stay DDS; ordinary grayscale/RGBA images use PNG, with HDR output when available.
 
   Unreal point, spot and rectangular area lights use shared UE4 radial/cone masks, physical intensity conversion, linear color, temperature and editable object controls. Cycles supports rectangular barn-door masks and available source textures, plus sampled Source Length and Soft Source Radius approximations. Static maps and cutscene animation share these controls. See [UE4 light behavior, calibration and limitations](formats/ue_map/README_LIGHTS.md). `TextRenderComponent` objects become editable Blender text under **Import models**, using the built-in font and approximate size, alignment, color and orientation. Authored hidden flags are preserved, including developer text hidden from renders; original font/material references remain as metadata.
 
@@ -77,6 +82,8 @@ The generated `texture_hashes.csv` is stored under Blender's user data directory
 
 During batch UMAP imports, decoded package data is released as soon as each map's metadata and actor payload has been handed to Blender. The bridge compacts its large-object heap at that boundary and transparently restarts if more than 2 GiB remains allocated, preventing recursive imports from retaining every previously decoded map.
 
+The five Square Enix UMAP importers support native `InstancedStaticMeshComponent` and `HierarchicalInstancedStaticMeshComponent` placements alongside foliage. They share source meshes, preserve component/parent transforms and retain the original class as `source_type`. Remake and Kingdom Hearts also decode their older cooked instance arrays. Runtime instance culling and construction scripts are not executed.
+
 Package-backed Massive Environment imports can also read the referenced block-compressed textures directly from the mounted game data. DDS payloads retain their native BC/DXT encoding, are packed into Blender image datablocks, and leave no extracted texture library behind.
 
 All package UMAP importers share the same option rows: streaming recursion and scale; models, overlapping-face offsets, and packed textures; texture resolution and mip offset; Landscape terrain, terrain LOD/vertex budget and painted-layer preview; separate point/spot/area/sun light switches; baking, shadows and probes on one row; exposure and attenuation radius below. Rebirth adds a **Massive Environment** section for originals, wind sway, and LoD selection. Turning off **Import models** skips MEC terrain, Landscape terrain, conventional mesh placements, and text.
@@ -98,7 +105,7 @@ All textured UMAP importers (Rebirth packages and loose MEC files, Remake, Crisi
 
 Images are shared by source and texture path, and can only upgrade in resolution. A map reuses an existing higher-resolution image even when it exceeds that map's cap. A higher-quality map import or a manual StaticMesh/SkeletalMesh import upgrades the existing image datablock in place, updating every material that references it. Manual model imports always request the highest readable resolution. Image names retain their game names; custom properties record `ue_texture_source_width`/`ue_texture_source_height`, actual `ue_texture_width`/`ue_texture_height`, `ue_texture_mip_index` (the cooked mip-array index), and `ue_texture_mip_level` (levels below the highest readable resolution; fractional if a non-power-of-two cap requires resizing). The requested cap and offset are recorded as `ue_max_texture_resolution` and `ue_texture_mip_offset`. Lower-quality requests leave existing image contents and metadata intact.
 
-The package browser supports arbitrary multi-map batches with persistent checkboxes, folder navigation, full-path search, and select/invert/clear controls. It remembers the last browsed folder until Blender is closed. Package mounting, the StaticMesh cache, and the packed-image cache are shared across the complete batch. `AutoGenCollision` paths are omitted because they do not contain usable Massive Environment geometry.
+The package browser supports arbitrary multi-map batches with persistent checkboxes, folder navigation, full-path search, and select/invert/clear controls. It remembers the last browsed folder until Blender is closed. Package mounting, the StaticMesh cache, and the packed-image cache are shared across the complete batch. In the add-on preferences, expand **Rebirth** and enable **Import AutoGenCollision Maps** to include generated collision maps in searches and recursive streaming imports. This is disabled by default. **Import Cooked Collision Geometry** is enabled by default: with **Import models** enabled, supported native heightfields, triangle meshes and individual convex hulls become editable wireframe meshes in `_Collision`. Heightfield holes, authored splits, component transforms and cooked face material/shape indices are preserved. Disable this preference for the original `BodySetup` cube bounds. Unsupported data falls back to an available labeled BodySetup bounds preview; these cubes do not represent the fine collision surface. See the [collision format notes](formats/ue_map/README_COLLISION.md) for decoded layouts, validation and limits.
 
 ## Generic animation imports
 
@@ -129,8 +136,25 @@ independent **Import splines** option. Hi-Fi Rush's `TngSplineComponent` is
 supported, as are the centerlines of `SplineMeshComponent` / `HbkSplineMeshComponent`.
 Points, cooked tangents, loop state and component transforms are
 preserved; source rotation/scale curves are retained for later deformation.
-See [spline path import details](formats/ue_map/README_SPLINES.md). Deformed
-`SplineMeshComponent` geometry is still separate work.
+Saved spline-mesh segments are grouped into one `NODE_` curve per source mesh
+and owning path, with disconnected splines for its assigned segments. With
+models enabled, each group also gets one source mesh at the path's origin.
+Source meshes keep their own rotations and scales, separately from the path's
+attachment hierarchy; placement copies only the curve origin's world position.
+Blender 5.x automatically adds the reconstructed **Deform Along Curves** node
+group to each source, using the supplied modifier settings and matching curve.
+  Its **Rotate axis?** fields follow the saved Unreal forward axis: X uses zero,
+  Y uses Z +90°, and Z uses Y +90°. Roll remains available for separate handling.
+Source objects initialize their scale from the signed average of the group's
+saved start/end cross-section scales. Negative width mirrors Y; equal positive
+factors create uniform scaling. This uses the existing graph without extra
+nodes. Varying or unequal scales are approximated, with original values retained.
+Rerunning the generator preserves manual scale edits after initialization.
+Length normalization uses the full source bounding-box span and accounts for
+centered/offset mesh origins. The undeformed source mesh is excluded from output.
+Subdivision is excluded. See [spline path import details](formats/ue_map/README_SPLINES.md)
+for the generator, controls, authored output behavior and remaining native
+spline-mesh settings retained as metadata.
 
 ## Native Nanite imports
 
@@ -207,3 +231,9 @@ The surface generator includes the authored Phantom tone-gradient lookup, object
 The bridge adds a mapping-independent MaterialInstance parameter read: CUE4Parse and the active `.usmap` provide the cooked `Parent`, texture, vector/color, and scalar parameter arrays. This lets the add-on assign packed DDS images to the appropriate RMI slots and convert matching Unreal vector/color parameters into Blender RGB constants without maintaining a second hand-authored parameter table.
 
 The bundled `assets/Common_Eye_Player_NG_filtered.png` is a lossless 16-bit override for the exact shared game texture `/Game/Character/Common/Eye/Texture/Common_Eye_Player_NG`. It was derived from `O:/Blender/Rebirth DDS/Character/Common/Eye/Texture/Common_Eye_Player_NG.dds` with `tools/generate_common_eye_player_ng_override.py`. Two 3x3 binomial passes (equivalent to a 5x5 Gaussian) suppress BC5's 4x4 block boundaries before the eye shader amplifies them through cornea parallax; no other texture path uses the override.
+# Compositor Volume LUTs
+
+Blender 5.0+ provides **Compositor → Add → Unreal Engine**, including a
+package-backed Volume LUT node and the Rebirth SDR compositor stages. The
+[compositor LUT guide](formats/unreal_package/README_COMPOSITOR_LUT.md) covers
+package configuration, supported formats, connections and current limits.

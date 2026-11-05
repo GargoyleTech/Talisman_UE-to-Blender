@@ -230,13 +230,12 @@ def refresh_animation_index(
     skeleton_path = armature.get(shared_packages.SKELETON_ASSET_PATH_PROPERTY)
     if not isinstance(skeleton_path, str) or not skeleton_path.strip():
         raise ValueError(
-            "The selected armature has no package Skeleton source. Reimport the "
-            "SkeletalMesh with Build Linked Skeleton enabled."
+            strings.MESSAGE_THE_SELECTED_ARMATURE_HAS_NO_PACKAGE_SKELETON_SOURCE_REIMPORT
         )
     family_token = _animation_family_token(armature)
     if not family_token:
         raise ValueError(
-            "Could not determine the character family from the selected package armature."
+            strings.MESSAGE_COULD_NOT_DETERMINE_THE_CHARACTER_FAMILY_FROM_THE_SELECTED_PAC
         )
     paths = _configured_paths(context, definition)
     definition.virtual_animations = definition.animation_index.refresh(
@@ -272,11 +271,10 @@ def _kdi_bones_by_object_index(armature_obj: bpy.types.Object) -> dict[int, str]
         result[value] = bone.name
     if duplicates:
         preview = ", ".join(str(index) for index in sorted(duplicates)[:5])
-        raise ValueError(f"Active armature has duplicate KineDriver bone indices: {preview}")
+        raise ValueError(strings.MESSAGE_ACTIVE_ARMATURE_HAS_DUPLICATE_KINEDRIVER_BONE_INDICES.format(preview=(preview)))
     if not result:
         raise ValueError(
-            "Active armature has no Kingdom Hearts KineDriver bone indices. "
-            "Re-import its SkeletalMesh with Build Linked Skeleton enabled."
+            strings.MESSAGE_ACTIVE_ARMATURE_HAS_NO_KINGDOM_HEARTS_KINEDRIVER_BONE_INDICES
         )
     return result
 
@@ -295,7 +293,7 @@ def _normalise_kh_kdi_bone_references(
     """
     properties = kdi_asset.get("Properties")
     if not isinstance(properties, dict):
-        raise ValueError("KineDriver asset has no Properties object.")
+        raise ValueError(strings.MESSAGE_KINEDRIVER_ASSET_HAS_NO_PROPERTIES_OBJECT)
     bone_by_index = _kdi_bones_by_object_index(armature_obj)
     unresolved: set[int] = set()
     converted = 0
@@ -353,8 +351,7 @@ def _normalise_kh_kdi_bone_references(
     if unresolved:
         preview = ", ".join(str(index) for index in sorted(unresolved)[:8])
         raise ValueError(
-            "KineDriver references bone index/indices not present on the active "
-            f"armature: {preview}. Import the matching full Kingdom Hearts skeleton."
+            strings.MESSAGE_KINEDRIVER_REFERENCES_BONE_INDEX_INDICES_NOT_PRESENT_ON_THE_AC.format(preview=(preview))
         )
     return converted
 
@@ -392,7 +389,7 @@ def _import_kh_kdi_asset_drivers(
             coordinate_profile=coordinate_profile,
         )
     if result != {"FINISHED"}:
-        raise RuntimeError("The KineDriver driver generator could not complete.")
+        raise RuntimeError(strings.MESSAGE_THE_KINEDRIVER_DRIVER_GENERATOR_COULD_NOT_COMPLETE)
     return converted_references
 
 
@@ -432,7 +429,7 @@ def make_kdi_importer(
         armature = context.active_object
         if armature is None or armature.type != "ARMATURE":
             raise ValueError(
-                "Select the matching Kingdom Hearts armature and make it active."
+                strings.MESSAGE_SELECT_THE_MATCHING_KINGDOM_HEARTS_ARMATURE_AND_MAKE_IT_ACTIVE
             )
         return armature
 
@@ -441,13 +438,13 @@ def make_kdi_importer(
             armature = active_armature(context)
             paths = refresh_kdi_index(context, definition)
         except Exception as exc:
-            report(self, {"ERROR"}, f"{definition.game_name} KineDriver index failed: {exc}")
+            report(self, {"ERROR"}, strings.MESSAGE_KINEDRIVER_INDEX_FAILED.format(game_name=(definition.game_name), exc=(exc)))
             return {"CANCELLED"}
         if not paths:
             report(
                 self,
                 {"WARNING"},
-                f"No {definition.game_name} KineDriver assets were found in the packages.",
+                strings.MESSAGE_NO_KINEDRIVER_ASSETS_WERE_FOUND_IN_THE_PACKAGES.format(game_name=(definition.game_name)),
             )
             return {"CANCELLED"}
         self._load_last_import_settings(context)
@@ -465,15 +462,15 @@ def make_kdi_importer(
         package_browser.draw(layout, context, definition.kdi_browser)
         layout.prop(self, "replace_previous_generated")
         layout.separator()
-        layout.label(text="Experimental target-axis mapping")
+        layout.label(text=strings.LABEL_EXPERIMENTAL_TARGET_AXIS_MAPPING)
         layout.prop(self, "translation_axis_order")
         layout.prop(self, "scale_axis_order")
         layout.label(
-            text=f"{len(definition.virtual_kdis):,} {definition.game_name} KineDriver assets indexed",
+            text=strings.LABEL_KINEDRIVER_ASSETS_INDEXED.format(count=(len(definition.virtual_kdis)), game_name=(definition.game_name)),
             icon="PACKAGE",
         )
         layout.label(
-            text="Uses sqex_kdi_object_index properties from a Kingdom Hearts skeletal import."
+            text=strings.LABEL_USES_SQEX_KDI_OBJECT_INDEX_PROPERTIES_FROM_A_KINGDOM_HEARTS_SK
         )
 
     def execute(self, context):
@@ -486,7 +483,7 @@ def make_kdi_importer(
                 context, definition.kdi_browser, self.virtual_path
             )
             if len(virtual_paths) != 1:
-                raise ValueError("Select exactly one KineDriver asset in the package browser.")
+                raise ValueError(strings.MESSAGE_SELECT_EXACTLY_ONE_KINEDRIVER_ASSET_IN_THE_PACKAGE_BROWSER)
             virtual_path = virtual_paths[0]
             with shared_packages.PackageAssetSession(
                 paths.install_root,
@@ -506,14 +503,13 @@ def make_kdi_importer(
                 scale_axis_order=self.scale_axis_order,
             )
         except Exception as exc:
-            report(self, {"ERROR"}, f"{definition.game_name} KineDriver import failed: {exc}")
+            report(self, {"ERROR"}, strings.MESSAGE_KINEDRIVER_IMPORT_FAILED.format(game_name=(definition.game_name), exc=(exc)))
             return {"CANCELLED"}
         self._save_last_import_settings(context)
         report(
             self,
             {"INFO"},
-            f"Imported KineDriver drivers from {virtual_path} "
-            f"({converted_references:,} numeric bone references resolved).",
+            strings.MESSAGE_IMPORTED_KINEDRIVER_DRIVERS_FROM_NUMERIC_BONE_REFERENCES_RESOL.format(virtual_path=(virtual_path), converted_references=(converted_references)),
         )
         return {"FINISHED"}
 
@@ -524,7 +520,7 @@ def make_kdi_importer(
             "__module__": module_name,
             "__annotations__": {
                 "virtual_path": bpy.props.StringProperty(
-                    name="Package KineDriver",
+                    name=strings.LABEL_PACKAGE_KINEDRIVER,
                     description=(
                         strings.KINGDOM_HEARTS_KDI_SEARCH_PATH.format(definition_game_name=definition.game_name)
                     ),
@@ -532,24 +528,24 @@ def make_kdi_importer(
                     search_options={"SORT"},
                 ),
                 "replace_previous_generated": bpy.props.BoolProperty(
-                    name="Replace previous generated KDI layer",
+                    name=strings.LABEL_REPLACE_PREVIOUS_GENERATED_KDI_LAYER,
                     default=True,
                 ),
                 "translation_axis_order": bpy.props.EnumProperty(
-                    name="Translation axis mapping",
+                    name=strings.LABEL_TRANSLATION_AXIS_MAPPING,
                     description=strings.KDI_TRANSLATION_AXIS_ORDER,
                     items=AXIS_ORDER_ITEMS,
                     default="XZY",
                 ),
                 "scale_axis_order": bpy.props.EnumProperty(
-                    name="Scale axis mapping",
+                    name=strings.LABEL_SCALE_AXIS_MAPPING,
                     description=strings.KDI_SCALE_AXIS_ORDER,
                     items=AXIS_ORDER_ITEMS,
                     default="XZY",
                 ),
             },
             "bl_idname": bl_idname,
-            "bl_label": f"KineDriver from {definition.game_name} Packages",
+            "bl_label": strings.LABEL_KINEDRIVER_FROM_PACKAGES.format(game_name=(definition.game_name)),
             "bl_description": (
                 strings.KINGDOM_HEARTS_KDI_IMPORT.format(definition_game_name=definition.game_name)
             ),

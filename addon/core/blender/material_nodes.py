@@ -1,5 +1,7 @@
 """Small Blender node/image primitives; shader policy belongs to each title."""
 
+from ...language import strings
+
 import math
 
 import bpy
@@ -134,7 +136,7 @@ def load_packed_image(path, name, *, metadata=None, color_space=None, max_resolu
     image = bpy.data.images.load(str(path), check_existing=False)
     try:
         if min(image.size) <= 0:
-            raise RuntimeError("Blender could not decode the extracted texture.")
+            raise RuntimeError(strings.MESSAGE_BLENDER_COULD_NOT_DECODE_THE_EXTRACTED_TEXTURE)
         metadata = dict(metadata or {})
         metadata.setdefault("ue_texture_source_width", image.size[0])
         metadata.setdefault("ue_texture_source_height", image.size[1])

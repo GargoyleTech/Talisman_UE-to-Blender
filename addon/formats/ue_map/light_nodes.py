@@ -6,7 +6,7 @@ and angular masks, not another inverse-square falloff on top of Cycles.
 
 import bpy
 
-SCHEMA = "ue427-local-light-masks-2026-10"
+SCHEMA = "ue427-local-light-masks-2026-10-center-distance"
 
 
 class Graph:
@@ -123,19 +123,25 @@ def radial_group():
         x4 = g.math('MULTIPLY', x2, x2, '(d / R)^4')
         mask = g.clamp(g.math('SUBTRACT', 1, x4))
         mask = g.math('MULTIPLY', mask, mask, 'UE inverse-square radius mask')
-        d2 = g.math('MULTIPLY', i['Ray Distance'], i['Ray Distance'], 'Ray distance squared')
         # UE's 1 cm^2 bias is independent of emitter radius. Rect lights use
         # their native area integral and only receive the radius mask.
-        center2 = g.math('MULTIPLY', i['Source Distance'], i['Source Distance'])
-        bias_factor = g.math('DIVIDE', d2, g.math('MAXIMUM',
+        # Cycles already integrates/normalizes finite point and spot emitters.
+        # Using the sampled surface-to-receiver ray length here would dim a
+        # sphere toward zero as its radius reaches the receiver, then brighten
+        # it again inside the sphere. Correct only the source-center falloff;
+        # leave native emitter size and Soft Falloff behavior intact.
+        center2 = g.math('MULTIPLY', i['Source Distance'], i['Source Distance'], 'Source center distance squared')
+        bias_factor = g.math('DIVIDE', center2, g.math('MAXIMUM',
             g.math('ADD', center2, i['Bias Squared']), 1e-12), 'UE point distance correction')
         inverse = g.math('MULTIPLY', mask, g.mix(bias_factor, 1, i['Area Light'], 'Area / point falloff'))
         legacy = g.math('POWER', g.clamp(g.math('SUBTRACT', 1, x2)),
                         g.math('MAXIMUM', i['Exponent'], 0.0001), 'UE exponent radius mask')
-        legacy = g.math('MULTIPLY', d2, legacy, 'Cancel native falloff for exponent lights')
+        legacy = g.math('MULTIPLY', center2, legacy, 'Cancel center falloff for exponent lights')
         result = g.mix(legacy, inverse, g.clamp(i['Inverse Squared']), 'UE radial attenuation')
         result = g.math('MULTIPLY', result, g.math('GREATER_THAN', i['Radius'], 0), 'Zero radius emits nothing')
         g.connect(result, o['Strength'])
+    # Retain the unused Ray Distance socket so saved group instances and
+    # external links keep their socket identifiers when upgrading in place.
     return _group('UE4 Radial Falloff', [(name, F) for name in
         ('Distance', 'Source Distance', 'Ray Distance', 'Radius', 'Inverse Squared', 'Exponent', 'Bias Squared', 'Area Light')],
         [('Strength', F)], build)

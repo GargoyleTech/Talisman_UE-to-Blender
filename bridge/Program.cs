@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Text;
 using System.Collections;
@@ -1756,7 +1756,8 @@ static Dictionary<string, object?> ExportRebirthFlattenedStaticMesh(
 static Dictionary<string, object?> ExportRebirthStaticMesh(
     DefaultFileProvider provider,
     string assetPath,
-    CUE4Parse.UE4.Assets.IoPackage package)
+    CUE4Parse.UE4.Assets.IoPackage package,
+    bool includeAllLods = false)
 {
     try
     {
@@ -1772,7 +1773,7 @@ static Dictionary<string, object?> ExportRebirthStaticMesh(
             var sourceMesh = ((CUE4Parse.UE4.Assets.IPackage) package)
                 .GetExports().OfType<UStaticMesh>().FirstOrDefault()
                 ?? throw new InvalidOperationException("The package contains no UStaticMesh export.");
-            return ExportStaticMeshAsset(sourceMesh);
+            return ExportStaticMeshAsset(sourceMesh, includeAllLods);
         }
         catch (Exception conventionalError)
         {
@@ -2461,49 +2462,6 @@ static Dictionary<string, object?> ExportInstanceTransform(FTransform transform)
     };
 }
 
-static float ReadLittleEndianSingle(ReadOnlySpan<byte> bytes, int offset)
-{
-    return BitConverter.Int32BitsToSingle(
-        BinaryPrimitives.ReadInt32LittleEndian(bytes.Slice(offset, sizeof(int))));
-}
-
-static bool IsPlausibleFoliageMatrix(ReadOnlySpan<byte> bytes, int offset)
-{
-    // UE4's FMatrix stores three affine basis rows followed by translation.
-    // Validating the non-transform slots avoids mistaking an arbitrary integer
-    // array in the component payload for a list of foliage instances.
-    if (offset < 0 || offset > bytes.Length - 64)
-        return false;
-
-    Span<float> values = stackalloc float[16];
-    for (var index = 0; index < values.Length; index++)
-    {
-        values[index] = ReadLittleEndianSingle(bytes, offset + index * sizeof(float));
-        if (!float.IsFinite(values[index]) || MathF.Abs(values[index]) > 100_000_000f)
-            return false;
-    }
-
-    return MathF.Abs(values[3]) < 0.001f &&
-           MathF.Abs(values[7]) < 0.001f &&
-           MathF.Abs(values[11]) < 0.001f &&
-           MathF.Abs(values[15] - 1.0f) < 0.001f &&
-           MathF.Abs(values[0]) + MathF.Abs(values[1]) + MathF.Abs(values[2]) > 0.0001f &&
-           MathF.Abs(values[4]) + MathF.Abs(values[5]) + MathF.Abs(values[6]) > 0.0001f &&
-           MathF.Abs(values[8]) + MathF.Abs(values[9]) + MathF.Abs(values[10]) > 0.0001f;
-}
-
-static FTransform ReadFoliageMatrixTransform(ReadOnlySpan<byte> bytes, int offset)
-{
-    var values = new float[16];
-    for (var index = 0; index < values.Length; index++)
-        values[index] = ReadLittleEndianSingle(bytes, offset + index * sizeof(float));
-    return new FTransform(
-        new FVector(values[0], values[1], values[2]),
-        new FVector(values[4], values[5], values[6]),
-        new FVector(values[8], values[9], values[10]),
-        new FVector(values[12], values[13], values[14]));
-}
-
 static List<FTransform> TryReadSerializedFoliageTransforms(
     DefaultFileProvider provider,
     string assetPath,
@@ -2511,18 +2469,10 @@ static List<FTransform> TryReadSerializedFoliageTransforms(
     int exportIndex,
     int expectedCount)
 {
-    // KH's foliage class stores its instances in the cooked export stream, not
-    // as tagged UObject properties.  CUE4Parse's generic UE4.18 reader does
-    // not enter that title-specific stream, so identify its exact FMatrix
-    // array structurally rather than relying on a brittle fixed byte offset.
-    // KH 0.2 serializes its instance data as 80-byte records: a 64-byte
-    // placement matrix followed by 16 bytes of render-side data.  Reading it
-    // as bare matrices drifts into that trailing data after the first tree.
-    // Other UE4 builds can use a bare matrix or append a larger payload.
-    // An array is accepted only when its serialized count agrees with the
-    // component's NumBuiltInstances property and several matrices validate as
-    // affine transforms.
-    if (expectedCount <= 0 || exportIndex < 0 || exportIndex >= package.ExportMap.Length)
+    // Native instance arrays in the older SQEX packages can be skipped by
+    // CUE4Parse. HISM/foliage supplies NumBuiltInstances; ordinary ISM instead
+    // needs the explicit stride/count framing at the end of its export.
+    if (expectedCount < 0 || exportIndex < 0 || exportIndex >= package.ExportMap.Length)
         return [];
 
     try
@@ -2545,50 +2495,7 @@ static List<FTransform> TryReadSerializedFoliageTransforms(
         if (start < 0 || size < 4 || start > serializedPackage.Length - size)
             return [];
 
-        var payload = serializedPackage.AsSpan(start, size);
-        foreach (var headerSize in new[] { 4, 8 })
-        {
-            for (var offset = 0; offset <= payload.Length - headerSize; offset++)
-            {
-                var countOffset = headerSize == 8 ? offset + sizeof(int) : offset;
-                if (BinaryPrimitives.ReadInt32LittleEndian(payload.Slice(countOffset, sizeof(int))) != expectedCount)
-                    continue;
-                var dataOffset = offset + headerSize;
-                foreach (var recordSize in new[] { 80, 64, 96, 112 })
-                {
-                    var serializedStride = headerSize == 8
-                        ? BinaryPrimitives.ReadInt32LittleEndian(payload.Slice(offset, sizeof(int)))
-                        : 0;
-                    if (headerSize == 8 && serializedStride != recordSize)
-                        continue;
-                    var byteCount = (long)expectedCount * recordSize;
-                    if (byteCount > payload.Length - dataOffset)
-                        continue;
-
-                    var sampleOffsets = new[]
-                    {
-                        dataOffset,
-                        dataOffset + (expectedCount / 2) * recordSize,
-                        dataOffset + (expectedCount - 1) * recordSize,
-                    };
-                    var matricesValid = true;
-                    foreach (var sampleOffset in sampleOffsets)
-                    {
-                        if (IsPlausibleFoliageMatrix(payload, sampleOffset))
-                            continue;
-                        matricesValid = false;
-                        break;
-                    }
-                    if (!matricesValid)
-                        continue;
-
-                    var transforms = new List<FTransform>(expectedCount);
-                    for (var instanceIndex = 0; instanceIndex < expectedCount; instanceIndex++)
-                        transforms.Add(ReadFoliageMatrixTransform(payload, dataOffset + instanceIndex * recordSize));
-                    return transforms;
-                }
-            }
-        }
+        return LegacyInstanceTransforms.Read(serializedPackage.AsSpan(start, size), expectedCount);
     }
     catch (Exception exc) when (exc is ArgumentException or ArithmeticException or IOException)
     {
@@ -2610,15 +2517,19 @@ static Dictionary<string, object?> ExportUmapActors(
     var basicSceneTypes = new HashSet<string>(StringComparer.Ordinal)
     {
         "LandscapeComponent",
-        "DecalComponent", "DirectionalLightComponent", "CameraComponent", "CineCameraComponent",
-        "TresStaticMeshComponent", "EndTextRenderComponent",
+        "ArrowComponent", "BillboardComponent", "DecalComponent", "DirectionalLightComponent", "SkyLightComponent", "CameraComponent", "CineCameraComponent",
+        "SceneCaptureComponent2D", "SBSceneCaptureComponent2D", "RSSceneCaptureComponent2D",
+        "TresStaticMeshComponent", "EndStaticMeshComponent", "EndTextRenderComponent",
         "SQEX_SplineComponent", "SQEX_SplineRootComponent", "EndSplineBrushComponent", "LevelStreamingKismet",
+        "GeometryCollectionComponent", "DestructibleComponent", "PrefabComponent",
     };
     var supportedTypes = new HashSet<string>(StringComparer.Ordinal)
     {
         "EndEnvironmentStaticMeshComponent",
         "StaticMeshComponent",
         "FoliageInstancedStaticMeshComponent",
+        "InstancedStaticMeshComponent",
+        "HierarchicalInstancedStaticMeshComponent",
         "EndStaticMeshPhysicsPartsComponent",
         "EndSkeletalMeshComponent",
         "SkeletalMeshComponent",
@@ -2644,18 +2555,26 @@ static Dictionary<string, object?> ExportUmapActors(
         "LevelStreamingAlwaysLoaded",
         "LevelStreamingDynamic",
         "EndStreamingVolume",
+        "ExponentialHeightFogComponent",
     };
     supportedTypes.UnionWith(basicSceneTypes);
+    // Rebirth stores generated collision in separate maps. Their placed
+    // components reference BodySetup objects in external CollisionAssets.
+    var autoGenCollision = !generic && assetPath.Replace('\\', '/').Contains(
+        "/AutoGenCollision/", StringComparison.OrdinalIgnoreCase);
+    if (autoGenCollision)
+        supportedTypes.UnionWith(["CollisionAssetComponent", "BodySetup"]);
     var actors = new List<object?>();
     var exportItems = package.GetExports().Select((export, index) => (export, index)).ToArray();
     var genericParents = new HashSet<UObject>();
     // Title components need their attachment chain, even when a
     // parent is an unregistered game-specific SceneComponent subclass.
-    if (generic || exportItems.Any(item => basicSceneTypes.Contains(item.export.ExportType)))
+    // Every supported scene component can inherit a game-specific attachment
+    // ancestor, not only the recently added camera/decal/spline aliases.
     {
         foreach (var item in exportItems.Where(item => generic
                      ? GenericUnreal.ComponentType(item.export) is not null
-                     : basicSceneTypes.Contains(item.export.ExportType)))
+                     : supportedTypes.Contains(item.export.ExportType)))
         {
             var current = item.export;
             while (current is not null)
@@ -2690,8 +2609,17 @@ static Dictionary<string, object?> ExportUmapActors(
         var exportType = generic ? GenericUnreal.ComponentType(export) ?? "SceneComponent"
             : attachmentParentOnly ? "SceneComponent" : export.ExportType switch
             {
-                "TresStaticMeshComponent" => "StaticMeshComponent",
+                // Rebirth's EndStaticMeshComponent resolves the ordinary
+                // StaticMesh/template contract (including Blueprint defaults).
+                "TresStaticMeshComponent" or "EndStaticMeshComponent" => "StaticMeshComponent",
+                "GeometryCollectionComponent" or "DestructibleComponent" => "StaticMeshComponent",
+                "PrefabComponent" => "SceneComponent",
+                // Both native instancing classes carry per-instance data.
+                // Use the shared instance path, never a single rigid mesh.
+                "InstancedStaticMeshComponent" or "HierarchicalInstancedStaticMeshComponent"
+                    => "FoliageInstancedStaticMeshComponent",
                 "EndTextRenderComponent" => "TextRenderComponent",
+                "SBSceneCaptureComponent2D" or "RSSceneCaptureComponent2D" => "SceneCaptureComponent2D",
                 "SQEX_SplineComponent" or "EndSplineBrushComponent" => "SplineComponent",
                 _ => export.ExportType,
             };
@@ -2701,6 +2629,8 @@ static Dictionary<string, object?> ExportUmapActors(
         {
             try
             {
+                if (exportType == "BodySetup" && property.Name.Text == "AggGeom")
+                    continue; // Compact bounds below replace potentially huge convex arrays.
                 if (isFoliage && !generic && !foliagePropertyNames.Contains(property.Name.Text))
                     continue;
                 if (ConvertValue(property) is not Dictionary<string, object?> converted ||
@@ -2720,19 +2650,21 @@ static Dictionary<string, object?> ExportUmapActors(
             }
         }
 
-        if (generic || basicSceneTypes.Contains(export.ExportType) || genericParents.Contains(export))
+        if (generic || supportedTypes.Contains(export.ExportType) || genericParents.Contains(export))
         {
             // Cooked Blueprint instances omit defaults stored on templates.
             // Preserve UE component transforms and overrides from that chain.
             var inheritedNames = new HashSet<string>(StringComparer.Ordinal)
             {
                 "RelativeLocation", "RelativeRotation", "RelativeScale3D", "AttachParent", "AttachSocketName",
+                "bAbsoluteLocation", "bAbsoluteRotation", "bAbsoluteScale", "LinearLightColor",
                 "OverrideMaterials", "StaticMesh", "SkeletalMesh", "SkinnedAsset", "Intensity", "LightColor",
                 "AttenuationRadius", "InnerConeAngle", "OuterConeAngle", "CastShadows",
                 "SourceWidth", "SourceHeight", "BarnDoorAngle", "BarnDoorLength", "SourceTexture",
                 "IntensityUnits", "Temperature", "bUseTemperature", "SourceRadius", "SoftSourceRadius", "SourceLength",
                 "bUseInverseSquaredFalloff", "LightFalloffExponent", "VolumetricScatteringIntensity",
                 "bVisible", "bHiddenInGame", "bAffectsWorld",
+                "CastShadow", "bCastDynamicShadow", "bCastStaticShadow",
                 "Text", "TextRenderColor", "WorldSize", "HorizontalAlignment", "VerticalAlignment",
                 "XScale", "YScale", "HorizSpacingAdjust", "VertSpacingAdjust", "Font", "TextMaterial",
                 "SplineCurves", "SplineInfo", "SplineRotInfo", "SplineScaleInfo", "bClosedLoop",
@@ -2741,14 +2673,39 @@ static Dictionary<string, object?> ExportUmapActors(
                 "SplineParams", "SplineUpDir", "ForwardAxis", "SplineBoundaryMin", "SplineBoundaryMax",
                 "bSmoothInterpRollScale",
                 "DecalMaterial", "DecalSize", "DecalColor", "SortOrder", "FadeScreenSize",
+                "Sprite", "U", "V", "UL", "VL", "OpacityMaskRefVal", "ScreenSize", "bIsScreenSizeScaled",
+                "bUseInEditorScaling", "SpriteInfo", "bIsEditorOnly",
+                "ArrowColor", "ArrowSize", "ArrowLength", "bTreatAsASprite", "bLightAttachment",
+                "SpriteCategoryName_DEPRECATED", "CreationMethod", "bNetAddressable", "UCSSerializationIndex", "UCSModifiedProperties",
+                "FadeStartDelay", "FadeDuration", "FadeInStartDelay", "FadeInDuration", "bReceivesDecals",
+                "SourceType", "Cubemap", "SourceCubemapAngle", "SkyDistanceThreshold", "CubemapResolution",
+                "bLowerHemisphereIsBlack", "LowerHemisphereColor", "bRealTimeCapture", "IndirectLightingIntensity",
+                "OcclusionMaxDistance", "OcclusionExponent", "OcclusionTint", "MinOcclusion",
+                "bAffectReflection", "bAffectGlobalIllumination",
                 "LightSourceAngle", "LightSourceSoftAngle",
                 "FieldOfView", "AspectRatio", "bConstrainAspectRatio", "ProjectionMode", "OrthoWidth",
+                "FOVAngle", "ProjectionType", "TextureTarget", "CaptureSource", "CompositeMode",
+                "bCaptureEveryFrame", "bCaptureOnMovement", "bAlwaysPersistRenderingState", "bAutoActivate",
+                "PrimitiveRenderMode", "ShowOnlyActors", "ShowOnlyComponents", "HiddenActors", "HiddenComponents",
+                "ShowFlagSettings", "MaxViewDistanceOverride", "LODDistanceFactor", "CaptureSortPriority",
+                "PostProcessSettings", "PostProcessBlendWeight", "bUseCustomProjectionMatrix", "CustomProjectionMatrix",
+                "bEnableClipPlane", "ClipPlaneBase", "ClipPlaneNormal", "RenderCalcProjectionMtx",
+                "bConsiderUnrenderedOpaquePixelAsFullyTranslucent", "bCameraCutThisFrame",
+                "bEnableOrthographicTiling", "NumXTiles", "NumYTiles", "bAutoCalculateOrthoPlanes",
+                "bUpdateOrthoPlanes", "AutoPlaneShift", "bUseCameraHeightAsViewTarget", "Overscan",
                 "OrthoNearClipPlane", "OrthoFarClipPlane", "bOverride_CustomNearClippingPlane", "CustomNearClippingPlane",
                 "Filmback", "FilmbackSettings", "LensSettings", "FocusSettings",
                 "CurrentFocalLength", "CurrentAperture", "CurrentFocusDistance",
                 "SplineReparamTable", "SplineColor", "m_SplineReparamRateToDistance", "m_qBaseQuat", "m_qNextQuat",
                 "LinearizedPath", "UUID",
                 "WorldAsset", "PackageNameToLoad", "LevelTransform",
+                "FogDensity", "FogHeightFalloff", "SecondFogData", "FogMaxOpacity", "StartDistance", "FogCutoffDistance",
+                "FogInscatteringColor", "FogInscatteringLuminance", "DirectionalInscatteringColor", "DirectionalInscatteringLuminance",
+                "DirectionalInscatteringExponent", "DirectionalInscatteringStartDistance", "InscatteringColorCubemap",
+                "InscatteringTextureTint", "InscatteringColorCubemapAngle", "InscatteringColorCubemapAngle_DEPRECATED",
+                "FullyDirectionalInscatteringColorDistance", "NonDirectionalInscatteringColorDistance",
+                "CollisionAsset", "BodySetup",
+                "RestCollection", "RestTransforms", "Prefab", "PrefabInstancesMap", "PrefabAssetInterface",
             };
             var visitedTemplates = new HashSet<UObject> { export };
             var template = export.Template?.Load();
@@ -2763,6 +2720,102 @@ static Dictionary<string, object?> ExportUmapActors(
                             : NormalizeStructuredValue(converted.GetValueOrDefault("value"));
                 }
                 template = template.Template?.Load();
+            }
+        }
+
+        if (exportType == "SceneCaptureComponent2D")
+        {
+            properties.TryAdd("FOVAngle", 90.0f);
+            properties.TryAdd("ProjectionType", "ECameraProjectionMode::Perspective");
+            properties.TryAdd("OrthoWidth", 512.0f);
+            // Retain the render target's pixel aspect without decoding an image.
+            // An explicitly null TextureTarget must stop the template search.
+            try
+            {
+                var currentCapture = export;
+                var visitedCaptures = new HashSet<UObject>();
+                while (visitedCaptures.Add(currentCapture))
+                {
+                    if (currentCapture.Properties.Any(p => p.Name.Text == "TextureTarget"))
+                    {
+                        var target = currentCapture.GetOrDefault<FPackageIndex>("TextureTarget")?.Load();
+                        if (target is not null)
+                        {
+                            var visitedTargets = new HashSet<UObject>();
+                            while (visitedTargets.Add(target))
+                            {
+                                foreach (var dimension in new[] { "SizeX", "SizeY" })
+                                    if (target.Properties.Any(p => p.Name.Text == dimension))
+                                        properties.TryAdd("TextureTarget" + dimension, target.GetOrDefault<int>(dimension));
+                                if (target.Template?.Load() is not { } targetTemplate) break;
+                                target = targetTemplate;
+                            }
+                        }
+                        break;
+                    }
+                    if (currentCapture.Template?.Load() is not { } captureTemplate) break;
+                    currentCapture = captureTemplate;
+                }
+            }
+            catch (Exception exc)
+            {
+                properties["TextureTargetMetadataError"] = exc.Message;
+                Console.Error.WriteLine($"Scene capture target metadata unavailable ({export.Name}): {exc.Message}");
+            }
+        }
+
+        if (exportType == "ArrowComponent")
+        {
+            // CUE4Parse exposes these as native fields in the audit samples.
+            // Instance and template properties take precedence, including zero.
+            if (export is CUE4Parse.UE4.Assets.Exports.Component.UArrowComponent arrow)
+            {
+                properties.TryAdd("ArrowColor", ConvertValue(arrow.ArrowColor));
+                properties.TryAdd("ArrowSize", arrow.ArrowSize);
+                properties.TryAdd("ArrowLength", arrow.ArrowLength);
+            }
+            properties.TryAdd("ArrowColor", new Dictionary<string, object?> { ["R"] = 255, ["G"] = 0, ["B"] = 0, ["A"] = 255 });
+            properties.TryAdd("ArrowSize", 1.0f);
+            properties.TryAdd("ArrowLength", 80.0f);
+            properties.TryAdd("bHiddenInGame", true);
+            properties.TryAdd("bIsScreenSizeScaled", false);
+            properties.TryAdd("ScreenSize", 0.0025f);
+            properties.TryAdd("bTreatAsASprite", false);
+            properties.TryAdd("bUseInEditorScaling", true);
+            properties.TryAdd("bLightAttachment", false);
+        }
+
+        if (exportType == "BillboardComponent")
+        {
+            // Native defaults are omitted from cooked property maps. Explicit
+            // instance/template values, including false and zero, always win.
+            properties.TryAdd("bHiddenInGame", true);
+            properties.TryAdd("bAbsoluteScale", true);
+            properties.TryAdd("ScreenSize", 0.0025f);
+            // Keep native dimensions independent of texture mip/resize options.
+            try
+            {
+                var spriteOwner = export;
+                var visitedSprites = new HashSet<UObject>();
+                while (visitedSprites.Add(spriteOwner))
+                {
+                    var spriteProperty = spriteOwner.Properties.FirstOrDefault(p => p.Name.Text == "Sprite");
+                    if (spriteProperty is not null)
+                    {
+                        if (spriteOwner.GetOrDefault<FPackageIndex>("Sprite")?.Load() is UTexture2D sprite)
+                        {
+                            properties["SpriteWidth"] = sprite.PlatformData.SizeX;
+                            properties["SpriteHeight"] = sprite.PlatformData.SizeY;
+                        }
+                        break;
+                    }
+                    if (spriteOwner.Template?.Load() is not { } spriteTemplate) break;
+                    spriteOwner = spriteTemplate;
+                }
+            }
+            catch (Exception exc)
+            {
+                Console.Error.WriteLine($"Billboard texture dimensions unavailable ({export.Name}): {exc.Message}");
             }
         }
 
@@ -2795,6 +2848,15 @@ static Dictionary<string, object?> ExportUmapActors(
                 : ResolveInheritedComponentProperty(export, "StaticMesh") ?? new FPackageIndex();
             if (!staticMesh.IsNull)
                 properties["StaticMesh"] = ConvertValue(staticMesh);
+        }
+
+        // A static authored rest state uses the same source sharing and placement
+        // as ordinary meshes. Explicit nulls in the merged properties still win.
+        if (export.ExportType is "GeometryCollectionComponent" or "DestructibleComponent")
+        {
+            var property = export.ExportType == "GeometryCollectionComponent" ? "RestCollection" : "SkeletalMesh";
+            properties["StaticMesh"] = properties.GetValueOrDefault(property);
+            properties["DestructionPreview"] = export.ExportType == "GeometryCollectionComponent" ? "COLLECTION_REST" : "APEX_INTACT_ROOT";
         }
 
         // Per-instance transforms are serialized after the ordinary UObject
@@ -2881,18 +2943,66 @@ static Dictionary<string, object?> ExportUmapActors(
                 ["ObjectPath"] = brushOwner.GetPathName(),
                 ["Brush"] = ConvertValue(brushOwner.GetOrDefault<FPackageIndex?>("Brush", null)),
             };
+        if (export.ExportType == "PrefabComponent")
+        {
+            actor["AttachmentParentOnly"] = true;
+            actor["Assembly"] = SceneAssemblyExporter.Prefab(provider, export, properties,
+                exportItems.Select(item => item.export));
+        }
+        if (autoGenCollision && exportType is "CollisionAssetComponent" or "BodySetup")
+        {
+            try
+            {
+                var body = export as CUE4Parse.UE4.Objects.PhysicsEngine.UBodySetup;
+                if (exportType == "CollisionAssetComponent")
+                {
+                    var collision = ResolveInheritedComponentProperty(export, "CollisionAsset")?.Load();
+                    if (collision is URebirthCollisionAsset nativeCollision)
+                        actor["CollisionGeometry"] = new Dictionary<string, object?>
+                        {
+                            ["ObjectPath"] = nativeCollision.GetPathName(),
+                            ["NativeBytes"] = nativeCollision.NativeCollisionData.Length,
+                            ["Error"] = nativeCollision.NativeCollisionError,
+                        };
+                    body = collision?.GetOrDefault<FPackageIndex?>("BodySetup", null)
+                        ?.Load<CUE4Parse.UE4.Objects.PhysicsEngine.UBodySetup>();
+                }
+                if (body is not null)
+                    actor["BodySetup"] = CollisionBodyExporter.Metadata(body);
+            }
+            catch (Exception error)
+            {
+                actor["BodySetupError"] = error.Message;
+                Console.Error.WriteLine($"Collision BodySetup skipped ({export.Name}): {error.Message}");
+            }
+        }
         if (export is CUE4Parse.UE4.Assets.Exports.Component.Landscape.ULandscapeComponent landscape)
             actor["Landscape"] = LandscapeExporter.Metadata(landscape, assetPath);
         if (export is CUE4Parse.UE4.Assets.Exports.Component.Lights.ULightComponentBase light)
         {
             if (exportType == "DirectionalLightComponent")
                 properties.TryAdd("Intensity", 10.0f);
+            if (exportType == "SkyLightComponent")
+                properties.TryAdd("Intensity", 1.0f);
             properties.TryAdd("Intensity", light.Intensity);
             actor["IntensityNits"] = light.GetNitIntensity();
+        }
+        if (exportType == "ExponentialHeightFogComponent")
+        {
+            properties.TryAdd("FogDensity", 0.02f);
+            properties.TryAdd("FogHeightFalloff", 0.2f);
+            properties.TryAdd("FogMaxOpacity", 1.0f);
+            properties.TryAdd("StartDistance", 0.0f);
+            if (!properties.ContainsKey("FogInscatteringColor") && !properties.ContainsKey("FogInscatteringLuminance") &&
+                provider.Versions.Game >= EGame.GAME_UE5_0)
+                properties["FogInscatteringLuminance"] = new Dictionary<string, object?>
+                { ["R"] = 0f, ["G"] = 0f, ["B"] = 0f, ["A"] = 1f };
         }
         actors.Add(actor);
     }
     instanceWriter?.Complete();
+    actors.AddRange(SceneAssemblyExporter.Containers(exportItems.Select(item => item.export),
+        value => NormalizeStructuredValue(ConvertValue(value))));
     return new Dictionary<string, object?>
     {
         ["sourceType"] = "UMAP package actor export",
@@ -2930,7 +3040,7 @@ static Dictionary<string, object?> ExportStreamingProbe(CUE4Parse.UE4.Assets.IPa
 
     var exports = package.GetExports().ToArray();
     var records = new List<object?>();
-    foreach (var volume in exports.Where(export => export.ExportType == "EndStreamingVolume"))
+    foreach (var volume in exports.Where(export => export.ExportType is "EndStreamingVolume" or "LevelStreamingVolume"))
     {
         var properties = new Dictionary<string, object?>();
         foreach (var property in volume.Properties)
@@ -2946,9 +3056,11 @@ static Dictionary<string, object?> ExportStreamingProbe(CUE4Parse.UE4.Assets.IPa
         var model = brushComponent?.GetBrush();
         var bounds = model?.Bounds;
         var worldBounds = TransformBounds(brushComponent, bounds);
+        var mapPaths = volume.GetOrDefault<FName[]>("StreamingLevelNames", []).Select(name => name.Text).ToArray();
         records.Add(new Dictionary<string, object?>
         {
             ["name"] = volume.Name.ToString(),
+            ["mapPaths"] = mapPaths,
             ["properties"] = properties,
             ["brushComponent"] = brushComponent?.GetPathName(),
             ["brushModel"] = model?.GetPathName(),
@@ -5041,7 +5153,10 @@ try
     // serialized AnimSequence layout, so it must retain CUE4Parse's stock
     // reader and converter.
     if (string.Equals(gameProfile.Name, "Final Fantasy VII Rebirth", StringComparison.Ordinal))
+    {
         ObjectTypeRegistry.RegisterClass("AnimSequence", typeof(URebirthAnimSequence));
+        ObjectTypeRegistry.RegisterClass("CollisionAsset", typeof(URebirthCollisionAsset));
+    }
     else if (string.Equals(gameProfile.Name, "Final Fantasy VII Remake Intergrade", StringComparison.Ordinal))
         ObjectTypeRegistry.RegisterClass("AnimSequence", typeof(URemakeAnimSequence));
     var provider = new CachedFileProvider(
@@ -5054,6 +5169,7 @@ try
         reusePackageSources: !isGeneric && !generatingTextureHashes && !browsingTextures &&
             gameProfile.Version == EGame.GAME_FinalFantasy7Rebirth);
     if (isGeneric) provider.ReadNaniteData = true;
+    if (isGeneric) provider.ReadShaderMaps = args.Contains("--prune-material-textures");
     if (isGeneric) ObjectTypeRegistry.RegisterClass("StaticMesh", typeof(UHifiRushStaticMesh));
     var usmapPath = args.Length > 5 && !string.IsNullOrWhiteSpace(args[5])
         ? Path.GetFullPath(args[5])
@@ -5100,6 +5216,24 @@ try
             var cap = preview ? 384 : 0;
             var package = provider.LoadPackage(asset);
             objectPath = TextureBrowser.ResolveObjectPath(provider, package, asset, objectPath!);
+            if (request.GetProperty("action").GetString() == "volume")
+            {
+                var volume = GenericUnreal.ResolveExport<UVolumeTexture>(package, objectPath)
+                    ?? throw new InvalidOperationException("The selected asset is not a VolumeTexture.");
+                var mip = volume.GetMip(0);
+                if (mip?.BulkData?.Data is not { Length: > 0 } data ||
+                    mip.SizeX != 32 || mip.SizeY != 32 || mip.SizeZ != 32 ||
+                    volume.Format != EPixelFormat.PF_FloatRGBA || data.Length != 32 * 32 * 32 * 8)
+                    throw new NotSupportedException("This LUT loader currently supports 32 × 32 × 32 PF_FloatRGBA volumes with a readable first mip.");
+                output = Path.ChangeExtension(output, ".bin");
+                File.WriteAllBytes(output, data);
+                return new Dictionary<string, object?> { ["status"] = "ready", ["output"] = output,
+                    ["width"] = mip.SizeX, ["height"] = mip.SizeY, ["depth"] = mip.SizeZ,
+                    ["pixelFormat"] = volume.Format.ToString(), ["textureType"] = volume.ExportType };
+            }
+            if (preview && GenericUnreal.ResolveExport<UVolumeTexture>(package, objectPath) is not null)
+                return new Dictionary<string, object?> { ["status"] = "unavailable",
+                    ["reason"] = "Volume LUT thumbnails are unavailable; load the LUT to use it." };
             return (isGeneric ? GenericTextureExporter.TryExport(package, objectPath, output, cap, 0, preview) : null)
                 ?? ExportTextureDds(provider, asset, package, output, !isGeneric, objectPath, cap, 0, preview);
         });
@@ -5164,7 +5298,7 @@ try
                 {
                     var filter = requestRoot.TryGetProperty("pathFilter", out var indexFilter) ? indexFilter.GetString() : null;
                     var genericIndex = action.Equals("generic_animation_index", StringComparison.OrdinalIgnoreCase)
-                        ? GenericUnreal.AnimationIndex(provider, requestRoot.GetProperty("skeletonAssetPath").GetString()!, filter)
+                        ? GenericAnimationAssemblyExporter.Index(provider, requestRoot.GetProperty("skeletonAssetPath").GetString()!, filter)
                         : GenericUnreal.AssetIndex(provider, requestRoot.GetProperty("assetClass").GetString()!, filter);
                     Console.WriteLine(JsonSerializer.Serialize(new { ok = true, index = genericIndex }));
                     Console.Out.Flush();
@@ -5333,6 +5467,18 @@ try
                             requestRoot.TryGetProperty("instanceOutput", out var instanceOutput) ? instanceOutput.GetString() : null)
                     }));
                 }
+                else if (string.Equals(action, "collision_mesh", StringComparison.OrdinalIgnoreCase))
+                {
+                    var requestPackage = provider.LoadPackage(requestAsset);
+                    var collision = requestPackage.GetExports().OfType<URebirthCollisionAsset>().SingleOrDefault()
+                        ?? throw new InvalidOperationException("The package has no Rebirth CollisionAsset export.");
+                    var geometry = RebirthCollisionExporter.Export(collision);
+                    if (Convert.ToInt32(geometry["triangleCount"]) > 0 &&
+                        requestRoot.TryGetProperty("geometryOutput", out var collisionOutput) &&
+                        !string.IsNullOrWhiteSpace(collisionOutput.GetString()))
+                        geometry = BinaryGeometryExporter.Export(geometry, collisionOutput.GetString()!);
+                    Console.WriteLine(JsonSerializer.Serialize(new { ok = true, action, collisionMesh = geometry }));
+                }
                 else if (string.Equals(action, "color_lut", StringComparison.OrdinalIgnoreCase))
                 {
                     var sidecar = Path.ChangeExtension(requestAsset, ".uexp").Replace('\\', '/');
@@ -5445,7 +5591,9 @@ try
                         ok = true,
                         action,
                         assetPath = requestAsset,
-                        animation = string.Equals(gameProfile.Name, "Final Fantasy VII Rebirth", StringComparison.Ordinal)
+                        animation = isGeneric && requestPackage.GetExports().OfType<UAnimCompositeBase>().Any()
+                            ? GenericAnimationAssemblyExporter.Export(provider, requestPackage)
+                            : string.Equals(gameProfile.Name, "Final Fantasy VII Rebirth", StringComparison.Ordinal)
                             ? ExportAnimationPackage(requestPackage)
                             : string.Equals(gameProfile.Name, "Final Fantasy VII Remake Intergrade", StringComparison.Ordinal)
                                 ? ExportRemakeAnimationPackage(requestPackage)
@@ -5459,7 +5607,14 @@ try
                     var requestPackage = provider.LoadPackage(requestAsset);
                     var includeAllLods = requestRoot.TryGetProperty("includeAllLods", out var allLods) && allLods.GetBoolean();
                     Dictionary<string, object?> staticMesh;
-                    if (!string.Equals(gameProfile.Name, "Final Fantasy VII Rebirth", StringComparison.Ordinal))
+                    var destruction = DestructionGeometryExporter.FindAsset(requestPackage,
+                        requestRoot.GetProperty("assetPath").GetString()!);
+                    if (destruction is CUE4Parse.UE4.Assets.Exports.GeometryCollection.UGeometryCollection collection)
+                        staticMesh = DestructionGeometryExporter.Collection(collection);
+                    else if (destruction is CUE4Parse.UE4.Assets.Exports.ApexDestruction.UDestructibleMesh apex)
+                        staticMesh = DestructionGeometryExporter.Apex(ExportSkeletalMeshAsset(
+                            apex, requestPackage, gameProfile.Name, "", false));
+                    else if (!string.Equals(gameProfile.Name, "Final Fantasy VII Rebirth", StringComparison.Ordinal))
                     {
                         var sourceMesh = isGeneric
                             ? GenericUnreal.ResolveExport<UStaticMesh>(requestPackage,
@@ -5505,7 +5660,22 @@ try
                     {
                         var ioPackage = requestPackage as CUE4Parse.UE4.Assets.IoPackage
                             ?? throw new InvalidOperationException("Rebirth StaticMesh import requires an IoStore package.");
-                        staticMesh = ExportRebirthStaticMesh(provider, requestAsset, ioPackage);
+                        staticMesh = ExportRebirthStaticMesh(provider, requestAsset, ioPackage, includeAllLods);
+                    }
+                    if (destruction is not null)
+                    {
+                        var destructionMode = requestRoot.TryGetProperty("naniteMode", out var requestedMode)
+                            ? requestedMode.GetString()?.ToUpperInvariant() ?? "FALLBACK" : "FALLBACK";
+                        if (destructionMode is not ("AUTO" or "NATIVE" or "FALLBACK"))
+                            throw new ArgumentException("Unknown Nanite mode; use AUTO, NATIVE, or FALLBACK.");
+                        var hasNanite = destruction is CUE4Parse.UE4.Assets.Exports.GeometryCollection.UGeometryCollection gc &&
+                            gc.RenderData?.NaniteResources?.PageStreamingStates is { Length: > 0 };
+                        if (hasNanite && destructionMode == "NATIVE")
+                            throw new InvalidOperationException("Native Nanite geometry-collection decoding is not implemented; select Auto or Fallback for conventional rest surfaces.");
+                        staticMesh["geometryMode"] = destructionMode;
+                        staticMesh["naniteAvailable"] = hasNanite;
+                        if (hasNanite && destructionMode == "AUTO")
+                            staticMesh["naniteFallbackReason"] = "Geometry collections currently use conventional rest surfaces.";
                     }
                     if (requestRoot.TryGetProperty("geometryOutput", out var conventionalOutput) &&
                         !string.IsNullOrWhiteSpace(conventionalOutput.GetString()))
@@ -5596,6 +5766,8 @@ try
                             skeletalMesh.Remove("bnmPaths");
                         }
                     }
+                    if (requestPackage.GetExports().OfType<USkeletalMesh>().FirstOrDefault() is { } morphSource)
+                        GenericMorphExporter.Attach(skeletalMesh, morphSource);
                     if (requestRoot.TryGetProperty("geometryOutput", out var skinOutput) &&
                         !string.IsNullOrWhiteSpace(skinOutput.GetString()))
                         skeletalMesh = BinaryGeometryExporter.Export(skeletalMesh, skinOutput.GetString()!);

@@ -6,11 +6,43 @@ using CUE4Parse.UE4.Assets;
 using CUE4Parse.UE4.Assets.Objects;
 using CUE4Parse.UE4.Readers;
 using CUE4Parse.UE4.Versions;
+using CUE4Parse.UE4.Objects.Core.Math;
+using CUE4Parse.UE4.Objects.PhysicsEngine;
+using Ff7r.Rebirth;
 
 static void Check(bool value, string message)
 {
     if (!value) throw new Exception(message);
 }
+
+// Generated collision previews need authored shape transforms and invalid
+// bounds handling; object placement/scaling is verified in Blender separately.
+var aggregate = new FKAggregateGeom(new FStructFallback());
+Check(CollisionBodyExporter.Bounds(aggregate).IsValid == 0, "Empty collision bounds became valid");
+aggregate.BoxElems = [new FKBoxElem(new FStructFallback())
+    { Center = new FVector(10, 20, 30), Rotation = new FRotator(0, 90, 0), X = 2, Y = 4, Z = 6 }];
+var boxBounds = CollisionBodyExporter.Bounds(aggregate);
+Check((boxBounds.Min - new FVector(8, 19, 27)).Size() < .0001f &&
+      (boxBounds.Max - new FVector(12, 21, 33)).Size() < .0001f, "Rotated collision box bounds changed");
+aggregate.BoxElems = [];
+aggregate.ConvexElems = [new FKConvexElem(new FStructFallback())
+    { VertexData = [new FVector(1, 2, 3), new FVector(5, 6, 7)],
+      Transform = new FTransform(new FRotator(0, 90, 0), new FVector(10, 20, 30), new FVector(2, 3, 4)) }];
+var convexBounds = CollisionBodyExporter.Bounds(aggregate);
+Check((convexBounds.Min - new FVector(-8, 22, 42)).Size() < .0001f &&
+      (convexBounds.Max - new FVector(4, 30, 58)).Size() < .0001f, "Convex collision transform changed");
+aggregate.ConvexElems[0].VertexData = [];
+aggregate.ConvexElems[0].ElemBox = new FBox(new FVector(1, 2, 3), new FVector(5, 6, 7));
+var fallbackBounds = CollisionBodyExporter.Bounds(aggregate);
+Check((fallbackBounds.Min - convexBounds.Min).Size() < .0001f &&
+      (fallbackBounds.Max - convexBounds.Max).Size() < .0001f, "Convex ElemBox fallback changed");
+aggregate.ConvexElems = [];
+aggregate.SphylElems = [new FKSphylElem(new FStructFallback())
+    { Rotation = new FRotator(0, 0, 90), Radius = 2, Length = 10 }];
+var capsuleBounds = CollisionBodyExporter.Bounds(aggregate);
+Check((capsuleBounds.Min - new FVector(-2, -7, -2)).Size() < .0001f &&
+      (capsuleBounds.Max - new FVector(2, 7, 2)).Size() < .0001f, "Capsule collision axis changed");
+Console.WriteLine("COLLISION_BOUNDS_OK");
 
 var directory = Path.GetFullPath(args[0]);
 Directory.CreateDirectory(directory);
@@ -23,6 +55,7 @@ var mesh = new Dictionary<string, object?>
     ["uvChannels"] = new object[] { new[] { new[] { 0f, 0f }, new[] { 1f, 0f }, new[] { 0f, 1f } } },
     ["colors"] = new[] { new[] { 255, 0, 0, 128 }, new[] { 0, 255, 0, 64 }, new[] { 0, 0, 255, 255 } },
     ["indices"] = new uint[] { 0, 1, 2 },
+    ["collisionMaterialIndices"] = new[] { 12 }, ["collisionShapeIndices"] = new[] { 3 },
     ["sections"] = new[] { new { materialIndex = 0, firstIndex = 0, triangleCount = 1 } },
     ["boneNames"] = new[] { "root", "tip" },
     ["weights"] = new object[] { new[] { new[] { 0f, .25f }, new[] { 1f, .75f } },
@@ -34,6 +67,11 @@ Check(mesh.ContainsKey("positions"), "Legacy payload was mutated");
 File.WriteAllText(Path.Combine(directory, "fixture.json"), JsonSerializer.Serialize(binary));
 var manifest = JsonSerializer.SerializeToElement(binary).GetProperty("binaryGeometry");
 var geometryDirectory = manifest.GetProperty("directory").GetString()!;
+Check(!binary.ContainsKey("collisionMaterialIndices") && !binary.ContainsKey("collisionShapeIndices"),
+    "Collision face arrays remained in JSON");
+Check(File.ReadAllBytes(Path.Combine(geometryDirectory, "collisionMaterialIndices.bin")).SequenceEqual(new byte[] { 12, 0, 0, 0 }) &&
+    File.ReadAllBytes(Path.Combine(geometryDirectory, "collisionShapeIndices.bin")).SequenceEqual(new byte[] { 3, 0, 0, 0 }),
+    "Collision face attributes changed in the binary transport");
 Check(File.ReadAllBytes(Path.Combine(geometryDirectory, "weightOffsets.bin"))
     .SequenceEqual(new byte[] { 0, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0 }),
     "Ragged offsets changed");
@@ -185,6 +223,168 @@ string? ClassifyComponent(string className)
 }
 Check(ClassifyComponent("HbkStaticMeshComponent") == "StaticMeshComponent",
     "Custom static components were silently omitted");
+Check(ClassifyComponent("BillboardComponent") == "BillboardComponent" &&
+      ClassifyComponent("MaterialBillboardComponent") is null &&
+      ClassifyComponent("MJBillboardComponent") is null,
+    "Stock billboards must route without guessing material or game-specific sprite contracts");
+Console.WriteLine("BILLBOARD_ROUTES_OK");
+// Exercise the actual map exporter on both routes: cooked instances commonly
+// store sprite crop/visibility only on their Blueprint component templates.
+FPropertyTag BillboardFloat(string name, float value) => new()
+{
+    Name = new(name), PropertyType = new("FloatProperty"),
+    Tag = new CUE4Parse.UE4.Assets.Objects.Properties.FloatProperty(value),
+};
+var billboardTemplate = new CUE4Parse.UE4.Assets.Exports.UObject { Name = "SpriteTemplate" };
+billboardTemplate.Properties.Add(BillboardFloat("UL", 128));
+billboardTemplate.Properties.Add(BillboardFloat("ScreenSize", 0));
+billboardTemplate.Properties.Add(new FPropertyTag
+{
+    Name = new("bHiddenInGame"), PropertyType = new("BoolProperty"),
+    Tag = new CUE4Parse.UE4.Assets.Objects.Properties.BoolProperty(false),
+});
+var billboardFixture = new CUE4Parse.UE4.Assets.Exports.UObject
+{
+    Name = "BillboardFixture",
+    Class = new ResolvedLoadedObject(new CUE4Parse.UE4.Objects.UObject.UScriptClass("BillboardComponent")),
+    Template = new ResolvedLoadedObject(billboardTemplate),
+};
+billboardFixture.Properties.Add(BillboardFloat("UL", 64));
+var billboardDefault = new CUE4Parse.UE4.Assets.Exports.UObject
+{
+    Name = "BillboardDefault", Class = billboardFixture.Class,
+};
+var billboardPackage = DispatchProxy.Create<IPackage, BillboardPackage>();
+((BillboardPackage)(object)billboardPackage).Exports = [billboardFixture, billboardDefault];
+var mapExporter = propertyConverter.DeclaringType!.GetMethods(BindingFlags.NonPublic | BindingFlags.Static)
+    .Single(method => method.Name.Contains("g__ExportUmapActors|", StringComparison.Ordinal));
+foreach (var genericRoute in new[] { false, true })
+{
+    var payload = mapExporter.Invoke(null, [provider, "Fixture.umap", billboardPackage, genericRoute, null]);
+    var exported = JsonSerializer.SerializeToElement(payload).GetProperty("actors");
+    Check(exported.GetArrayLength() == 2, "Billboards were dropped by a map export route");
+    var authored = exported[0].GetProperty("Properties");
+    var defaults = exported[1].GetProperty("Properties");
+    Check(authored.GetProperty("UL").GetSingle() == 64 &&
+          authored.GetProperty("ScreenSize").GetSingle() == 0 &&
+          !authored.GetProperty("bHiddenInGame").GetBoolean(),
+        "Billboard template values or explicit instance overrides were lost");
+    Check(defaults.GetProperty("bHiddenInGame").GetBoolean() &&
+          defaults.GetProperty("bAbsoluteScale").GetBoolean(), "Billboard native defaults were lost");
+}
+Console.WriteLine("BILLBOARD_MAP_TEMPLATES_OK");
+Check(ClassifyComponent("ArrowComponent") == "ArrowComponent" &&
+      ClassifyComponent("TresDebugArrowComponent") is null &&
+      ClassifyComponent("ExtendableArrowComponent") is null,
+    "Arrow helpers must route without assuming game-specific arrow behavior");
+var arrowTemplate = new CUE4Parse.UE4.Assets.Exports.UObject { Name = "ArrowTemplate" };
+arrowTemplate.Properties.Add(BillboardFloat("ArrowLength", 150));
+arrowTemplate.Properties.Add(BillboardFloat("ScreenSize", 0));
+foreach (var (name, value) in new[] { ("bHiddenInGame", false), ("bTreatAsASprite", true), ("bUseInEditorScaling", false) })
+    arrowTemplate.Properties.Add(new FPropertyTag {
+        Name = new(name), PropertyType = new("BoolProperty"),
+        Tag = new CUE4Parse.UE4.Assets.Objects.Properties.BoolProperty(value),
+    });
+var nativeArrow = new CUE4Parse.UE4.Assets.Exports.Component.UArrowComponent {
+    Name = "NativeArrow", ArrowSize = 2, ArrowLength = 120,
+    ArrowColor = new(10, 20, 30, 40),
+    Class = new ResolvedLoadedObject(new CUE4Parse.UE4.Objects.UObject.UScriptClass("ArrowComponent")),
+};
+var templatedArrow = new CUE4Parse.UE4.Assets.Exports.Component.UArrowComponent {
+    Name = "TemplatedArrow", ArrowSize = 3, ArrowLength = 90,
+    Class = nativeArrow.Class, Template = new ResolvedLoadedObject(arrowTemplate),
+};
+templatedArrow.Properties.Add(BillboardFloat("ArrowSize", 0));
+var plainArrow = new CUE4Parse.UE4.Assets.Exports.UObject { Name = "PlainArrow", Class = nativeArrow.Class };
+((BillboardPackage)(object)billboardPackage).Exports = [nativeArrow, templatedArrow, plainArrow];
+foreach (var genericRoute in new[] { false, true })
+{
+    var payload = mapExporter.Invoke(null, [provider, "Arrows.umap", billboardPackage, genericRoute, null]);
+    var exported = JsonSerializer.SerializeToElement(payload).GetProperty("actors");
+    Check(exported.GetArrayLength() == 3, "An arrow was dropped from a map export route");
+    var nativeProps = exported[0].GetProperty("Properties");
+    var templateProps = exported[1].GetProperty("Properties");
+    var defaults = exported[2].GetProperty("Properties");
+    Check(nativeProps.GetProperty("ArrowSize").GetSingle() == 2 &&
+          nativeProps.GetProperty("ArrowLength").GetSingle() == 120 &&
+          nativeProps.GetProperty("ArrowColor").GetProperty("G").GetInt32() == 20,
+        "Native arrow size/length/color from the audit were lost");
+    Check(templateProps.GetProperty("ArrowSize").GetSingle() == 0 &&
+          templateProps.GetProperty("ArrowLength").GetSingle() == 150 &&
+          templateProps.GetProperty("ScreenSize").GetSingle() == 0 &&
+          !templateProps.GetProperty("bHiddenInGame").GetBoolean() &&
+          templateProps.GetProperty("bTreatAsASprite").GetBoolean() &&
+          !templateProps.GetProperty("bUseInEditorScaling").GetBoolean(),
+        "Arrow instance/template settings did not override native fallbacks");
+    Check(defaults.GetProperty("ArrowLength").GetSingle() == 80 &&
+          defaults.GetProperty("ArrowSize").GetSingle() == 1 &&
+          defaults.GetProperty("bHiddenInGame").GetBoolean(), "Plain UObject arrow defaults were lost");
+}
+Console.WriteLine("ARROW_MAP_NATIVE_AND_TEMPLATES_OK");
+Check(ClassifyComponent("SceneCaptureComponent2D") == "SceneCaptureComponent2D" &&
+      ClassifyComponent("SBSceneCaptureComponent2D") == "SceneCaptureComponent2D" &&
+      ClassifyComponent("RSSceneCaptureComponent2D") == "SceneCaptureComponent2D" &&
+      ClassifyComponent("SceneCaptureComponentCube") is null &&
+      ClassifyComponent("UnknownSceneCaptureComponent2D") is null,
+    "Capture camera routes must preserve the established 2D contract");
+FPropertyTag CaptureInt(string name, int value) => new() {
+    Name = new(name), PropertyType = new("IntProperty"),
+    Tag = new CUE4Parse.UE4.Assets.Objects.Properties.IntProperty(value),
+};
+var renderTarget = new CUE4Parse.UE4.Assets.Exports.UObject {
+    Name = "RT_Monitor", Class = new ResolvedLoadedObject(new CUE4Parse.UE4.Objects.UObject.UScriptClass("TextureRenderTarget2D")),
+};
+renderTarget.Properties.Add(CaptureInt("SizeX", 1280));
+renderTarget.Properties.Add(CaptureInt("SizeY", 720));
+((BillboardPackage)(object)billboardPackage).References[50] = renderTarget;
+var captureTemplate = new CUE4Parse.UE4.Assets.Exports.UObject { Name = "CaptureTemplate" };
+captureTemplate.Properties.Add(BillboardFloat("FOVAngle", 60));
+captureTemplate.Properties.Add(CaptureInt("ProjectionType", 1));
+captureTemplate.Properties.Add(new FPropertyTag {
+    Name = new("TextureTarget"), PropertyType = new("ObjectProperty"),
+    Tag = new CUE4Parse.UE4.Assets.Objects.Properties.ObjectProperty(
+        new CUE4Parse.UE4.Objects.UObject.FPackageIndex(billboardPackage, 50)),
+});
+captureTemplate.Properties.Add(new FPropertyTag {
+    Name = new("bCaptureEveryFrame"), PropertyType = new("BoolProperty"),
+    Tag = new CUE4Parse.UE4.Assets.Objects.Properties.BoolProperty(false),
+});
+var captureFixture = new CUE4Parse.UE4.Assets.Exports.UObject {
+    Name = "Capture", Class = new ResolvedLoadedObject(new CUE4Parse.UE4.Objects.UObject.UScriptClass("SceneCaptureComponent2D")),
+    Template = new ResolvedLoadedObject(captureTemplate),
+};
+captureFixture.Properties.Add(BillboardFloat("FOVAngle", 75));
+var nullCapture = new CUE4Parse.UE4.Assets.Exports.UObject {
+    Name = "NullCapture", Class = captureFixture.Class, Template = captureFixture.Template,
+};
+nullCapture.Properties.Add(new FPropertyTag {
+    Name = new("TextureTarget"), PropertyType = new("ObjectProperty"),
+    Tag = new CUE4Parse.UE4.Assets.Objects.Properties.ObjectProperty(new()),
+});
+var captureAlias = new CUE4Parse.UE4.Assets.Exports.UObject {
+    Name = "AliasCapture", Class = new ResolvedLoadedObject(new CUE4Parse.UE4.Objects.UObject.UScriptClass("SBSceneCaptureComponent2D")),
+};
+((BillboardPackage)(object)billboardPackage).Exports = [captureFixture, nullCapture, captureAlias];
+foreach (var genericRoute in new[] { false, true })
+{
+    var payload = mapExporter.Invoke(null, [provider, "Captures.umap", billboardPackage, genericRoute, null]);
+    var exported = JsonSerializer.SerializeToElement(payload).GetProperty("actors");
+    Check(exported.GetArrayLength() == 3, "Capture cameras were omitted from a map route");
+    var props = exported[0].GetProperty("Properties");
+    Check(props.GetProperty("FOVAngle").GetSingle() == 75 &&
+          props.GetProperty("ProjectionType").GetInt32() == 1 &&
+          !props.GetProperty("bCaptureEveryFrame").GetBoolean() &&
+          props.GetProperty("TextureTargetSizeX").GetInt32() == 1280 &&
+          props.GetProperty("TextureTargetSizeY").GetInt32() == 720 &&
+          props.GetProperty("TextureTarget").GetProperty("ObjectPath").GetString()!.EndsWith("RT_Monitor"),
+        "Capture template optics, render-target identity or dimensions were lost");
+    Check(!exported[1].GetProperty("Properties").TryGetProperty("TextureTargetSizeX", out _),
+        "Explicit null render target incorrectly inherited the template target");
+    Check(exported[2].GetProperty("Type").GetString() == "SceneCaptureComponent2D" &&
+          exported[2].GetProperty("SourceType").GetString() == "SBSceneCaptureComponent2D",
+        "Capture alias lost its source class identity");
+}
+Console.WriteLine("SCENE_CAPTURE_MAP_TARGET_AND_TEMPLATES_OK");
 Check(ClassifyComponent("HbkSkeletalMeshComponent") == "SkeletalMeshComponent",
     "Custom skeletal components were silently omitted");
   Check(ClassifyComponent("HbkSplineMeshComponent") == "SplineMeshComponent" &&
@@ -206,14 +406,92 @@ Check(ClassifyComponent("EndSplineBrushComponent") == "SplineComponent" &&
     "Rebirth brush outlines must reach curve import without converting volume actors to paths");
 Check(ClassifyComponent("CustomInstancedStaticMeshComponent") is null,
     "An unparsed native instance stream was collapsed to a single mesh");
+Check(ClassifyComponent("PointLightComponentWithCullingSettings") == "PointLightComponent" &&
+      ClassifyComponent("SpotLightComponentWithCullingSettings") == "SpotLightComponent" &&
+      ClassifyComponent("RectLightComponentWithCullingSettings") == "RectLightComponent" &&
+      ClassifyComponent("AnimatedLightComponent") is null &&
+      ClassifyComponent("DayNightLocalLightControllerComponent") is null &&
+      ClassifyComponent("CustomSpotLightComponentWithCullingSettings") is null,
+    "Confirmed LightCulling subclasses must import without promoting light controllers or unknown classes");
 Check(ClassifyComponent("HbkStaticMeshActor") is null &&
     ClassifyComponent("HbkGimmickAnimationComponent") is null,
     "Non-mesh actors or behavior components were classified as mesh components");
+// Recognized capture subclasses share the existing probe converter. A name
+// alone is insufficient when the parser did not establish that native base.
+var titleBoxCapture = new CUE4Parse.UE4.Assets.Exports.Component.UBoxReflectionCaptureComponent
+{
+    Class = new ResolvedLoadedObject(new CUE4Parse.UE4.Objects.UObject.UScriptClass("BoxReflectionCaptureSAComponent")),
+};
+var titleSphereCapture = new CUE4Parse.UE4.Assets.Exports.Component.USphereReflectionCaptureComponent
+{
+    Class = new ResolvedLoadedObject(new CUE4Parse.UE4.Objects.UObject.UScriptClass("TitleSphereCapture")),
+};
+Check((string?)componentClassifier.Invoke(null, [titleBoxCapture]) == "BoxReflectionCaptureComponent" &&
+      (string?)componentClassifier.Invoke(null, [titleSphereCapture]) == "SphereReflectionCaptureComponent" &&
+      ClassifyComponent("BoxReflectionCaptureSAComponent") is null,
+    "Native capture subclasses were omitted or inferred from an unverified name");
 Console.WriteLine("CUSTOM_MAP_COMPONENT_TYPES_OK");
+Check(ClassifyComponent("HbkPointLightComponent") == "PointLightComponent" &&
+      ClassifyComponent("HbkSpotLightComponent") == "SpotLightComponent" &&
+      ClassifyComponent("HbkRectLightComponent") == "RectLightComponent" &&
+      ClassifyComponent("HbkDecalComponent") == "DecalComponent" &&
+      ClassifyComponent("SkyLightComponent") == "SkyLightComponent" &&
+      ClassifyComponent("HbkGimmickVfxComponent") is null &&
+      ClassifyComponent("UnknownSkyLightComponent") is null,
+    "Skylights and confirmed Hibiki light/decal aliases must route without guessing unrelated classes");
+Console.WriteLine("SKYLIGHT_HIBIKI_ROUTES_OK");
+
+var destructionExporter = bridgeAssembly.GetType("DestructionGeometryExporter")!;
+var globalsMethod = destructionExporter.GetMethod("GlobalTransforms", BindingFlags.NonPublic | BindingFlags.Static)!;
+var rest = new[] {
+    new FTransform(new FRotator(0, 90, 0), new FVector(100, 200, 300), new FVector(2, 3, 4)),
+    new FTransform(new FRotator(0, 0, 0), new FVector(5, 0, 0), new FVector(1, 1, 1)),
+};
+var globals = (System.Numerics.Matrix4x4[])globalsMethod.Invoke(null, [rest, new[] { -1, 0 }])!;
+var globalOrigin = System.Numerics.Vector3.Transform(System.Numerics.Vector3.Zero, globals[1]);
+Check(System.Numerics.Vector3.Distance(globalOrigin, new(100, 210, 300)) < .001f,
+    "Collection hierarchy lost its parent rotation, translation or nonuniform scale");
+foreach (var parents in new[] { new[] { 1, 0 }, new[] { -1, 9 } })
+{
+    try { globalsMethod.Invoke(null, [rest, parents]); throw new Exception("Invalid collection hierarchy accepted"); }
+    catch (TargetInvocationException error) when (error.InnerException is InvalidDataException) { }
+}
+var intactFixture = new Dictionary<string, object?> {
+    ["weights"] = Enumerable.Range(0, 6).Select(i => new[] { new object[] { i < 3 ? 1f : 2f, 1f } }).ToArray(),
+    ["indices"] = new[] { 0, 1, 2, 3, 4, 5 },
+    ["positions"] = Enumerable.Range(0, 6).Select(i => new[] { (float)i, 0f, 0f }).ToArray(),
+    ["normals"] = Enumerable.Range(0, 6).Select(_ => new[] { 0f, 0f, 1f }).ToArray(),
+    ["uvChannels"] = new[] { Enumerable.Range(0, 6).Select(_ => new[] { 0f, 0f }).ToArray() },
+    ["sections"] = new[] { new Dictionary<string, object?> {
+        ["firstIndex"] = 0, ["triangleCount"] = 2, ["materialIndex"] = 3 } },
+};
+var intact = (Dictionary<string, object?>)destructionExporter.GetMethod("Apex")!.Invoke(null, [intactFixture])!;
+Check((int)intact["vertexCount"]! == 3 && (int)intact["triangleCount"]! == 1 && !intact.ContainsKey("weights"),
+    "Apex preview included broken chunks or retained skinning");
+Check(ClassifyComponent("GeometryCollectionComponent") == "StaticMeshComponent" &&
+      ClassifyComponent("DestructibleComponent") == "StaticMeshComponent" &&
+      ClassifyComponent("PrefabComponent") == "SceneComponent" &&
+      ClassifyComponent("UnknownDestructibleComponent") is null,
+    "Authored destruction/prefab routes must be exact, without guessed game subclasses");
+Console.WriteLine("DESTRUCTION_REST_GEOMETRY_OK");
 
 public class EmptyPackage : DispatchProxy
 {
     protected override object? Invoke(MethodInfo? method, object?[]? args) => null;
+}
+
+public class BillboardPackage : DispatchProxy
+{
+    public CUE4Parse.UE4.Assets.Exports.UObject[] Exports = [];
+    public Dictionary<int, CUE4Parse.UE4.Assets.Exports.UObject> References = [];
+    protected override object? Invoke(MethodInfo? method, object?[]? args) => method?.Name switch
+    {
+        "GetExports" => Exports.AsEnumerable(),
+        "get_ExportsLazy" => Exports.Select(item => new Lazy<CUE4Parse.UE4.Assets.Exports.UObject>(() => item)).ToArray(),
+        "ResolvePackageIndex" => args?[0] is CUE4Parse.UE4.Objects.UObject.FPackageIndex index &&
+            References.TryGetValue(index.Index, out var item) ? new ResolvedLoadedObject(item) : null,
+        _ => null,
+    };
 }
 
 sealed class FixtureFile : GameFile

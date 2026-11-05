@@ -78,10 +78,10 @@ def main():
         assert 'UMAP' in mesh_kind.enum_items
         spline_option = bpy.ops.import_scene.sqex_generic_unreal_umap.get_rna_type().properties['import_splines']
         assert spline_option.default is True
-        for operator in (bpy.ops.import_scene.sqex_generic_unreal_static_mesh,
-                         bpy.ops.import_scene.sqex_generic_unreal_umap):
+        for operator, default_mode in ((bpy.ops.import_scene.sqex_generic_unreal_static_mesh, 'AUTO'),
+                                       (bpy.ops.import_scene.sqex_generic_unreal_umap, 'FALLBACK')):
             props = operator.get_rna_type().properties
-            assert props['nanite_mode'].default == 'AUTO'
+            assert props['nanite_mode'].default == default_mode
             assert set(props['nanite_mode'].enum_items.keys()) == {'AUTO', 'NATIVE', 'FALLBACK'}
             assert props['max_nanite_triangles'].default == 2_000_000
             assert props['nanite_cache_mb'].default == 256

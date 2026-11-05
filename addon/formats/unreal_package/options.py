@@ -17,11 +17,11 @@ OFFSET_FACES_NONE = "NONE"
 OFFSET_FACES_BAKED = "BAKED"
 OFFSET_FACES_MODIFIER = "MODIFIER"
 OFFSET_FACES_ITEMS = (
-    (OFFSET_FACES_NONE, "None", strings.SHARED_OFFSET_FACES_NONE),
-    (OFFSET_FACES_BAKED, "Baked", strings.SHARED_OFFSET_FACES_BAKED),
+    (OFFSET_FACES_NONE, strings.LABEL_NONE, strings.SHARED_OFFSET_FACES_NONE),
+    (OFFSET_FACES_BAKED, strings.LABEL_BAKED, strings.SHARED_OFFSET_FACES_BAKED),
     (
         OFFSET_FACES_MODIFIER,
-        "Modifier",
+        strings.LABEL_MODIFIER,
         strings.SHARED_OFFSET_FACES_MODIFIER,
     ),
 )
@@ -32,17 +32,17 @@ ATTACHMENT_SOCKETS_BONES = "BONES"
 ATTACHMENT_SOCKETS_ITEMS = (
     (
         ATTACHMENT_SOCKETS_NONE,
-        "None",
+        strings.LABEL_NONE,
         strings.SHARED_ATTACHMENT_SOCKETS_NONE,
     ),
     (
         ATTACHMENT_SOCKETS_EMPTIES,
-        "Empties",
+        strings.LABEL_EMPTIES,
         strings.SHARED_ATTACHMENT_SOCKETS_EMPTIES,
     ),
     (
         ATTACHMENT_SOCKETS_BONES,
-        "Bones",
+        strings.LABEL_BONES,
         strings.SHARED_ATTACHMENT_SOCKETS_BONES,
     ),
 )
@@ -50,12 +50,12 @@ ATTACHMENT_SOCKETS_ITEMS = (
 FACE_FORWARD_ITEMS = (
     (
         FACE_FORWARD_UNREAL,
-        "+X (Unreal)",
+        strings.LABEL_X_UNREAL,
         strings.SHARED_FACE_FORWARD_UNREAL,
     ),
     (
         FACE_FORWARD_BLENDER,
-        "-Y (Blender)",
+        strings.LABEL_Y_BLENDER,
         strings.SHARED_FACE_FORWARD_BLENDER,
     ),
 )

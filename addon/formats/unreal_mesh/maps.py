@@ -1,5 +1,7 @@
 """Generic package-map placement with neutral, shared mesh sources."""
 
+from ...language import strings
+
 import json
 from pathlib import PurePosixPath
 
@@ -69,7 +71,7 @@ class MapAssets:
             skeleton = self.session.skeleton_asset(payload["skeletonPath"])
         bones = _bones_from_gargoyle(skeleton)
         if not bones:
-            raise ValueError(f"No reference skeleton available for {path}")
+            raise ValueError(strings.MESSAGE_NO_REFERENCE_SKELETON_AVAILABLE_FOR.format(path=(path)))
         armature = build_armature_from_bones(
             self.context, payload.get("name") or "UnrealArmature", bones, [],
             scale_factor=self.scale_factor, preserve_ue_axis_order=True, game_features=False,
@@ -130,7 +132,7 @@ class MapAssets:
         overrides = tuple(_reference_path(ref) for ref in (entry.get("Properties") or {}).get("OverrideMaterials") or [])
         if not any(overrides):
             return
-        if obj.get("sqex_foliage_instance_count"):
+        if (obj.get("ue_foliage_instance_count") or obj.get("sqex_foliage_instance_count")):
             modifier = next((mod for mod in obj.modifiers if mod.type == "NODES"), None)
             if modifier is None:
                 return
@@ -156,9 +158,10 @@ class MapAssets:
 
 def import_map(context, session, assets, virtual_path, *, import_models=True, import_lights=True,
                import_light_probes=False, exposure=0.0, attenuation_radius_mult=1.0, always_cast_shadows=False,
-               import_point_lights=True, import_spot_lights=True, import_rect_lights=True, import_directional_lights=True, actor_payload=None,
+               import_point_lights=True, import_spot_lights=True, import_rect_lights=True, import_directional_lights=True, import_skylights=True, actor_payload=None,
                bake_light_parameters=False, import_splines=True,
-               import_landscapes=True, landscape_lod=1, max_landscape_vertices=2_000_000, landscape_layer_preview=False):
+               import_landscapes=True, landscape_lod=1, max_landscape_vertices=2_000_000, landscape_layer_preview=False,
+               decal_batch=None, **component_options):
     payload = session.umap_actors(virtual_path) if actor_payload is None else actor_payload
     entries = payload.get("actors") or []
     collection = bpy.data.collections.new(PurePosixPath(virtual_path).stem)
@@ -174,6 +177,7 @@ def import_map(context, session, assets, virtual_path, *, import_models=True, im
         import_point_lights=import_point_lights, import_spot_lights=import_spot_lights,
         import_rect_lights=import_rect_lights,
         import_directional_lights=import_directional_lights,
+        import_skylights=import_skylights,
         import_splines=import_splines,
         import_landscapes=import_landscapes, landscape_lod=landscape_lod,
         max_landscape_vertices=max_landscape_vertices, landscape_layer_preview=landscape_layer_preview,
@@ -181,11 +185,13 @@ def import_map(context, session, assets, virtual_path, *, import_models=True, im
         target_collection=collection, game_features=False, component_initializer=assets.initialize_component,
         parent_to_root=False,
         light_texture_loader=session, light_profile="UE4",
+        decal_batch=decal_batch,
+        **component_options,
     )
-    root = next((obj for obj in collection.objects if obj.get("sqex_map_import_root")), None)
+    root = next((obj for obj in collection.objects if (obj.get("ue_map_import_root") or obj.get("sqex_map_import_root"))), None)
     root = root or map_import.ensure_map_import_root(collection, virtual_path)
     map_import.parent_map_objects_to_root(root, [
-        obj for obj in collection.all_objects if obj != root and not obj.get("sqex_foliage_source")
+        obj for obj in collection.all_objects if obj != root and not (obj.get("ue_foliage_source") or obj.get("sqex_foliage_source"))
     ])
     root["ue_source_id"] = session.cache_namespace
     root["ue_map_path"] = virtual_path

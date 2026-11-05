@@ -1,4 +1,4 @@
-"""Check preset upgrades and n/a handling in factory Blender preferences."""
+"""Check preset upgrades, optional inputs and AES cleanup in factory Blender."""
 
 from pathlib import Path
 import sys
@@ -11,8 +11,14 @@ import bpy
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-bpy.ops.preferences.addon_enable(module="addon")
 import addon
+from addon.core.blender import preferences_storage
+# Reload/upgrade checks must never read or save the user's actual profile backup.
+_test_preferences_file = Path(tempfile.mkdtemp(prefix="talisman-profile-test-")) / "preferences.json"
+_test_storage = patch.object(preferences_storage, "_backup_path",
+                            lambda **_options: _test_preferences_file)
+_test_storage.start()
+bpy.ops.preferences.addon_enable(module="addon")
 from addon.core.bridge import gargoyle_command
 from addon.core.profiles import GamePaths, GameProfile
 from addon.formats.unreal_mesh import importer, profile_test
@@ -32,6 +38,46 @@ expected = {
     "ghostrunner": ("GAME_UE4_26", ""),
     "last_flag": ("GAME_UE5_5", "n/a"),
     "marvel_rivals": ("GAME_MarvelRivals", ""),
+    "smite_2": ("GAME_UE5_5", ""),
+    "the_finals": ("GAME_TheFinals", ""),
+    "pubg": ("GAME_PlayerUnknownsBattlegrounds", ""),
+    "dragon_quest_xi_s": ("GAME_DragonQuestXI", "n/a"),
+    "little_nightmares_ii": ("GAME_UE4_24", ""),
+    "octopath_2": ("GAME_UE4_27", "n/a"),
+    "tales_arise": ("GAME_UE4_20", ""),
+    "stellar_blade": ("GAME_StellarBlade", "n/a"),
+    "octopath_0": ("GAME_OctopathTraveler0", ""),
+    "five_laps": ("GAME_UE4_27", ""),
+    "tekken_8": ("GAME_UE5_2", "n/a"),
+    "dispatch": ("GAME_UE4_27", ""),
+    "persona_3_reload": ("GAME_UE4_27", ""),
+    "scarlet_nexus": ("GAME_UE4_25_Plus", ""),
+    "system_shock": ("GAME_UE4_27", "n/a"),
+    "terrible_lizards": ("GAME_UE5_4", ""),
+}
+required_mappings = {"last_flag", "marvel_rivals", "smite_2", "the_finals", "pubg",
+                     "stellar_blade", "octopath_0", "tekken_8", "scarlet_nexus", "terrible_lizards"}
+new_labels = {
+    "dragon_quest_xi_s": "DRAGON QUEST XI S",
+    "little_nightmares_ii": "Little Nightmares II",
+    "octopath_2": "OCTOPATH TRAVELER II",
+    "tales_arise": "Tales of Arise",
+    "stellar_blade": "Stellar Blade",
+    "octopath_0": "OCTOPATH TRAVELER 0",
+    "five_laps": "Five Laps at Freddy's",
+    "tekken_8": "TEKKEN 8",
+}
+new_texture_matches = {
+    "dragon_quest_xi_s": {"albedo": ["DiffuseMap"], "normal": ["NormalMap"]},
+    "little_nightmares_ii": {},
+    "octopath_2": {"albedo": ["ColorMap"], "normal": ["NormalMap"]},
+    "tales_arise": {"albedo": ["Albedo_Map", "DiffuseTexture", "BaseColor"],
+                    "normal": ["Normal_Map", "NormalMapTexture"]},
+    "stellar_blade": {"albedo": ["Basecolor_Texture"], "normal": ["Normal_Texture"]},
+    "octopath_0": {"albedo": ["ColorMap", "Diffuse"], "normal": ["NormalMap"]},
+    "five_laps": {"albedo": ["Color"], "normal": ["Normal"]},
+    "tekken_8": {"albedo": ["BaseColor_A", "tx01_BaseColor"],
+                 "normal": ["BaseNormal_A", "tx04_Normal"]},
 }
 
 
@@ -43,9 +89,14 @@ profiles = profiles_by_id()
 assert profiles.keys() == expected.keys(), profiles.keys()
 for profile_id, (version, key) in expected.items():
     profile = profiles[profile_id]
-    mappings = "" if profile_id in {"last_flag", "marvel_rivals"} else "n/a"
+    mappings = "" if profile_id in required_mappings else "n/a"
     assert (profile.game_version, profile.aes_key, profile.usmap_path, profile.game_path) == (version, key, mappings, ""), profile_id
-    assert bool(profile.pbr_slot_matches) == (profile_id.startswith("fnaf_") or profile_id == "last_flag"), profile_id
+    assert bool(profile.pbr_slot_matches) == (profile_id.startswith("fnaf_") or profile_id == "last_flag" or bool(new_texture_matches.get(profile_id))), profile_id
+for profile_id, name in new_labels.items():
+    assert profiles[profile_id].name == name and "demo" not in name.casefold()
+    operator = SimpleNamespace(cue4parse_profile=profile_id)
+    assert importer._pbr_mapping(bpy.context, operator) == new_texture_matches[profile_id]
+assert not {"sonic_crossworlds", "liminal_shift", "subliminal"}.intersection(profiles)
 # Hide-pattern rows remain per profile, and import snapshots ignore blank rows.
 profile = profiles["last_flag"]
 assert not profile.hidden_object_patterns
@@ -86,14 +137,15 @@ finally:
 
 # Add newly shipped templates without replacing existing objects or edits.
 # Snapshot after removal: Blender may move collection items following it.
-for new_id in ("last_flag", "marvel_rivals"):
+for new_id in ("last_flag", "marvel_rivals", "smite_2", "the_finals", "pubg", *new_labels):
     new_index = next(i for i, p in enumerate(preferences.generic_unreal_profiles) if p.profile_id == new_id)
     preferences.generic_unreal_profiles.remove(new_index)
     existing_pointers = {p.profile_id: p.as_pointer() for p in preferences.generic_unreal_profiles}
     preferences.generic_unreal_profile_templates_seen = ",".join(sorted(set(expected) - {new_id}))
     profiles = profiles_by_id()
     assert {key: p.as_pointer() for key, p in profiles.items() if key != new_id} == existing_pointers
-    assert profiles[new_id].game_version == expected[new_id][0] and profiles[new_id].usmap_path == ""
+    assert profiles[new_id].game_version == expected[new_id][0]
+    assert profiles[new_id].usmap_path == ("" if new_id in required_mappings else "n/a")
 
 # Upgrade an old installation with an edited FNaF profile, a deleted FNaF
 # preset, and a pre-existing user configuration for one of the new games.
@@ -160,7 +212,7 @@ def drawn_layout(profile):
     layout = Layout()
     count = len(preferences.generic_unreal_profiles)
     ui.SQEX_OT_edit_generic_unreal_profiles.draw(
-        SimpleNamespace(layout=layout, profile_id=profile.profile_id), bpy.context)
+        SimpleNamespace(layout=layout, profile_id=profile.profile_id, show_aes_key=False), bpy.context)
     assert len(preferences.generic_unreal_profiles) == count
     return layout
 
@@ -314,13 +366,45 @@ with tempfile.TemporaryDirectory(prefix="profile-templates-") as directory:
     profile.aes_key = "  0x" + "03" * 32 + "  "
     paths = importer._paths(bpy.context, operator)
     assert paths.usmap_path == str(mapping) and paths.aes_key == "0x" + "03" * 32
-    profile.aes_key = "not-a-key"
-    try:
-        importer._paths(bpy.context, operator)
-    except ValueError as error:
-        assert "64 hexadecimal digits" in str(error)
-    else:
-        raise AssertionError("Invalid AES text was silently ignored")
+
+    # Every entry point must use the same complete key despite paste mistakes.
+    key = "03ab" * 16
+    canonical = "0x" + key
+    profile.usmap_path = ""
+    definition = GameProfile("fixture", "Fixture", "generic:GAME_UE4_27", "UE4.27", (), "root",
+                             aes_key_property="key")
+    canonical_signature = None
+    for entered in (key, key + " ", "0x" + key, "0X" + key,
+                    "0x" + key + "xxxx", key + "xxxx", "0x" + key + "abcd",
+                    " \t0X" + key + "xxxx\r\n"):
+        profile.aes_key = entered
+        paths = importer._paths(bpy.context, operator)
+        tested_paths, version, signature = profile_test.configuration(preferences, profile)
+        if canonical_signature is None:
+            canonical_signature = signature
+        assert paths == tested_paths == GamePaths(directory, aes_key=canonical)
+        assert signature == canonical_signature, "Paste mistakes changed the effective profile"
+        assert GamePaths(directory, aes_key=entered).aes_key == canonical
+        assert definition.paths_from_preferences(SimpleNamespace(root=directory, key=entered)).aes_key == canonical
+        command = gargoyle_command(ROOT / "addon", importer.session.make_profile(version), paths, "-")
+        assert command[12] == canonical
+        assert profile.aes_key == entered, "Stored preference text was overwritten"
+        assert bpy.ops.preferences.sqex_test_generic_unreal_profile(profile_id=profile.profile_id) == {"FINISHED"}
+        result = profile_test.RESULTS[profile.profile_id][1]
+        assert result["aesStatus"] == "unverified", result
+
+    for invalid in ("not-a-key", key[:-1], "0x" + key[:-1], "0x",
+                    "g" + key[1:] + "xxxx", key[:31] + " " + key[32:] + "xxxx"):
+        profile.aes_key = invalid
+        try:
+            importer._paths(bpy.context, operator)
+        except ValueError as error:
+            assert "64 hexadecimal digits" in str(error)
+        else:
+            raise AssertionError("Invalid AES text was silently ignored")
+        assert bpy.ops.preferences.sqex_test_generic_unreal_profile(profile_id=profile.profile_id) == {"FINISHED"}
+        result = profile_test.RESULTS[profile.profile_id][1]
+        assert result["aesStatus"] == "invalid_format", result
     profile.aes_key = "n/a"
     profile.usmap_path = str(Path(directory) / "absent.usmap")
     try:
@@ -345,4 +429,4 @@ addon.register()
 preferences = bpy.context.preferences.addons["addon"].preferences
 assert "last_flag" not in profiles_by_id(), "Deleted Last Flag preset was restored on reload"
 addon.unregister()
-print("GENERIC_PROFILE_TEMPLATES_OK: defaults, upgrade, deletion, reload, reset, n/a inputs, masking, profile test")
+print("GENERIC_PROFILE_TEMPLATES_OK: defaults, upgrade, deletion, reload, reset, n/a inputs, AES cleanup, masking, profile test")

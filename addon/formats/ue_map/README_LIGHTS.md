@@ -1,4 +1,4 @@
-# UE4 local lights
+# Unreal map lights
 
 Imported point, spot and rectangular lights share the **UE4 Light Attenuation**
 node group. Edit their authored values under **Light Data Properties > Talisman
@@ -33,10 +33,15 @@ as well: EEVEE does not reproduce their ray visibility and energy weighting.
 
 - Inverse-square lights use UE's radius mask
   `clamp(1 - (distance / radius)^4, 0, 1)^2`. Cycles supplies distance falloff;
-  the point/spot correction applies UE's fixed **1 cm²** distance bias.
+  the point/spot correction applies UE's fixed **1 cm²** distance bias using
+  distance from each source's center. Finite emitters retain Cycles' native
+  normalization and Soft Falloff behavior; the sampled emitter-surface ray
+  length must not be used for this correction, since it approaches zero when
+  the emitter radius reaches the receiving surface.
 - Exponent lights use `clamp(1 - (distance / radius)^2, 0, 1)^exponent`,
-  canceling Cycles' inverse-square factor. Source Radius is an emitter size,
-  independent of the distance bias. Zero attenuation radius emits no light.
+  canceling the source-center inverse-square factor while retaining native
+  finite-emitter integration. Source Radius is an emitter size, independent
+  of the distance bias. Zero attenuation radius emits no light.
 - Spotlights use UE's squared cosine ramp between inner and outer half angles.
   The native cone has no additional feathering. Stock UE `InnerConeAngle` and
   `OuterConeAngle` are half angles; FF7 `InnerFullConeAngle` and
@@ -57,9 +62,11 @@ as well: EEVEE does not reproduce their ray visibility and energy weighting.
   filtering and barn-door sampling also differ from UE's deferred renderer.
 
 Use **Refresh Source Shape** after enabling or disabling Source Length or Soft
-Source Radius manually. Existing samples follow edits automatically. Importing
-an animated length or soft radius creates the necessary helpers even when the
-first value is zero. Helpers are children of the primary light; move, hide and
+Source Radius manually. This also upgrades the shared attenuation graph in
+older saved scenes, as does **Apply UE Controls** on baked lights (which
+reapplies the retained UE authoring values). Existing samples follow edits
+automatically. Importing an animated length or soft radius creates the necessary
+helpers even when the first value is zero. Helpers are children of the primary light; move, hide and
 animate the primary. Helper lights should not be edited independently.
 
 **Use Blender Native Attenuation** bypasses the radial/cone/barn-door masks and
@@ -83,9 +90,12 @@ exposure and tone mapping are not reproduced by the light shader. Physical
 power scales with the square of the geometry import scale, preserving
 illumination when importing an otherwise identical scene at another size.
 
-Byte `LightColor` values are decoded from sRGB to linear RGB. Explicit
-`LinearLightColor` / typed `FLinearColor` and Sequencer color channels retain
-linear/HDR values. Temperature respects `bUseTemperature`. Blender 4.5 and 5.x
+Byte `LightColor` values are decoded from sRGB; explicit `LinearLightColor` /
+typed `FLinearColor` and Sequencer color channels are treated as linear Rec.709.
+They are converted into the file's working color space, preserving HDR values.
+Set the working space before import: the EndCinema light-color animation uses
+drivers with the conversion calculated at import, so reimport that animation if
+the working space changes later. Temperature respects `bUseTemperature`. Blender 4.5 and 5.x
 use native light power/color/temperature with neutral emission nodes. Earlier
 versions use a Blackbody tint for temperature; power/color stay native.
 
@@ -96,6 +106,11 @@ retain their 90° full outer-cone default. Resolved component/template values
 override defaults. Hidden/disabled component flags are preserved.
 
 Static maps, generic Sequencer and FF7 EndCinema use the same control paths.
+Generic package maps also accept Hogwarts Legacy's confirmed point/spot/rect
+`LightComponentWithCullingSettings` subclasses through their matching standard
+light converters. Their ordinary static emitter settings and attachment chains
+import; game-specific clipping planes, clipping providers and runtime culling
+are not reproduced. `source_type` retains the original component class.
 Animation supports intensity, color, radius, exponent, inverse-square mode,
 source dimensions, both cone angles, barn doors and temperature/enabling.
 VolumetricScatteringIntensity remains retained animation metadata; it does not
@@ -104,6 +119,44 @@ change Cycles volume scattering. IES profiles and light functions are deferred.
 Reimport older lights to recover authored units, byte colors and all new
 controls reliably. Rebuilding a shared group preserves its output links but
 cannot infer authoring data that an older import discarded.
+
+## Hi-Fi RUSH subclasses
+
+The exact `HbkPointLightComponent`, `HbkSpotLightComponent` and
+`HbkRectLightComponent` classes use the corresponding standard light converter.
+The bridge resolves inherited Blueprint properties and attachment parents;
+`source_type` retains the original class. Raw JSON aliases are accepted too.
+Game light controllers, runtime culling and rhythm-driven behavior are not
+executed. The shared controls, light baking and type switches apply as usual.
+
+## Skylights
+
+**Import skylights** creates a world environment per `SkyLightComponent` and
+an attachment-aware marker in the map's light collection. The first visible
+imported sky becomes active unless an imported sky/SQEX world is already active;
+alternate environments remain available in Blender's World selector. Existing
+world datablocks are retained. Hiding the marker later does not switch the
+scene world; choose or edit the world explicitly.
+
+Specified `TextureCube` sources decode as six-face atlases with HDR retained.
+The shader maps world directions into Unreal coordinates, applies
+`SourceCubemapAngle`, the linearized light color and authored intensity, then
+the selected import exposure multiplier. The engine's lower-hemisphere switch
+and linear color are respected. World brightness is an explicit scene-linear
+approximation and is independent of geometry import scale.
+
+Captured-scene/realtime sources and unavailable/disabled textures use a uniform
+sky approximation, labeled on both marker and world. The importer does not
+rebuild runtime captures, baked irradiance, distance-field occlusion, atmosphere,
+cloud lighting or Unreal's reflection prefiltering. `SkyDistanceThreshold` and
+occlusion settings remain metadata. Skylights follow the scripted master light
+switch and can import independently of models; texture settings stay available
+for sky-only imports.
+
+`bridge/blender_skylight_decal_test.py` renders all six HDR cube directions,
+lookup rotation, tint/exposure and lower-hemisphere overrides in Blender 4.5
+and 5.1. Real-map checks loaded Security Breach's 256×1536 HDR atlas and KH 0.2's
+128×768 atlas through the generic and title routes, respectively.
 
 ## References and verification
 

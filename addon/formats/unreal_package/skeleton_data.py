@@ -1,5 +1,7 @@
 """Skeleton subsets and variant bone collections for package assets."""
 
+from ...language import strings
+
 import json
 
 
@@ -76,7 +78,7 @@ def _restrict_skeleton_to_referenced_bones(
 ) -> tuple[dict, int, int]:
     """Keep a mesh ReferenceSkeleton and every parent needed to build it."""
     if not referenced_bones:
-        raise ValueError("The SkeletalMesh has no ReferenceSkeleton bones.")
+        raise ValueError(strings.MESSAGE_THE_SKELETALMESH_HAS_NO_REFERENCESKELETON_BONES)
 
     source_bones = list(skeleton_asset.get("bones") or [])
     index_by_name = {bone.get("name"): index for index, bone in enumerate(source_bones)}
@@ -85,7 +87,7 @@ def _restrict_skeleton_to_referenced_bones(
     }
     if not included:
         raise ValueError(
-            "The mesh-referenced bone names did not occur in this Skeleton."
+            strings.MESSAGE_THE_MESH_REFERENCED_BONE_NAMES_DID_NOT_OCCUR_IN_THIS_SKELETON
         )
 
     # A mesh can weight a child while Blender still needs every parent in order to

@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from ...language import strings
+
 import math
 
 import bpy
 
+from ...core.blender.colors import ue_linear_to_working
 from . import light_photometry as photometry
 
 
@@ -142,13 +145,13 @@ def set_light_color(
     color: tuple[float, float, float],
 ) -> None:
     """Set color on the light."""
-    light_data.color = color
+    light_data.color = ue_linear_to_working(color)
 
 
 def get_ue_light_attenuation_group() -> bpy.types.NodeTree:
     from .light_nodes import attenuation_group
     group = attenuation_group()
-    group["sqex_group_version"] = UE_LIGHT_ATTENUATION_GROUP_VERSION
+    group["ue_group_version"] = group["sqex_group_version"] = UE_LIGHT_ATTENUATION_GROUP_VERSION
     return group
 
 
@@ -398,7 +401,7 @@ def apply_source_texture(light_obj, image_loader=None):
     image = image_loader(path) if image_loader is not None else next((image for image in bpy.data.images
         if image.get('ue_virtual_path', '').casefold() == path.casefold()), None)
     if image is None:
-        data['ue_source_texture_status'] = 'Texture unavailable; neutral emission'
+        data['ue_source_texture_status'] = strings.LABEL_LIGHT_TEXTURE_UNAVAILABLE
         return False
     tree = data.node_tree
     emission = next(node for node in tree.nodes if node.label == UE_LIGHT_EMISSION_NODE_LABEL)
@@ -416,7 +419,7 @@ def apply_source_texture(light_obj, image_loader=None):
     else:
         from .light_rig import bind_temperature_texture
         bind_temperature_texture(data, texture, emission)
-    data['ue_source_texture_status'] = 'Loaded'
+    data['ue_source_texture_status'] = strings.LABEL_LIGHT_TEXTURE_LOADED
     return True
 
 

@@ -75,7 +75,7 @@ class SQEX_LoggedOperator(bpy.types.Operator):
             return
         if not isinstance(all_settings, dict):
             return
-        stored = all_settings.get(self.bl_idname)
+        stored = all_settings.get(getattr(self, "_settings_idname", self.bl_idname))
         if not isinstance(stored, dict):
             return
         for prop_name in self._persisted_props:
@@ -101,7 +101,7 @@ class SQEX_LoggedOperator(bpy.types.Operator):
             all_settings = {}
         if not isinstance(all_settings, dict):
             all_settings = {}
-        all_settings[self.bl_idname] = {
+        all_settings[getattr(self, "_settings_idname", self.bl_idname)] = {
             prop_name: _json_setting_value(getattr(self, prop_name))
             for prop_name in self._persisted_props
         }

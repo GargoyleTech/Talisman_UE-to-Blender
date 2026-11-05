@@ -23,6 +23,7 @@ from typing import Any, Callable
 import bpy
 
 from ....core.blender.material_nodes import set_color_space as _set_image_color_space, refresh_material_textures
+from ....core.blender.colors import ue_linear_to_working
 from ....core.blender.import_cache import get_import_cache, remember_datablock
 from ....core.package_utils import addon_package_name
 
@@ -80,7 +81,7 @@ def _external_emissive_context(props: dict[str, Any]) -> tuple[float, float, flo
         if not isinstance(value, dict):
             continue
         try:
-            return tuple(float(_first(value, channel)) for channel in ("R", "G", "B"))
+            return ue_linear_to_working(tuple(float(_first(value, channel)) for channel in ("R", "G", "B")))
         except (TypeError, ValueError):
             return None
     return None
@@ -247,8 +248,7 @@ def _source_files() -> tuple[dict[str, Path], Path, Path]:
                          if (directory / "ff7r_rmi_surface_hair.py").is_file() else surface),
             }, variant, ground_truth
     raise FileNotFoundError(
-        "RMI_Surface runtime sources are missing. Expected packaged sources in "
-        f"'{packaged}' or the sibling material-research checkout. See README_ADDON.md."
+        strings.MESSAGE_RMI_SURFACE_RUNTIME_SOURCES_ARE_MISSING_EXPECTED_PACKAGED_SOUR.format(packaged=(packaged))
     )
 
 
@@ -259,7 +259,7 @@ def _load_module(name: str, path: Path) -> Any:
         f"{__package__}.rmi_sources.{name}", path
     )
     if spec is None or spec.loader is None:
-        raise RuntimeError(f"Could not load RMI_Surface source module '{path}'.")
+        raise RuntimeError(strings.MESSAGE_COULD_NOT_LOAD_RMI_SURFACE_SOURCE_MODULE.format(path=(path)))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -293,7 +293,7 @@ def _master_for_switches(switches: set[str] | list[str] | tuple[str, ...]) -> An
     """Choose the mutually exclusive Eye_/Hair_ or ordinary source profile."""
     switch_set = set(switches)
     if "Eye_" in switch_set and "Hair_" in switch_set:
-        raise ValueError("An RMI_Surface variant cannot select both Eye_ and Hair_.")
+        raise ValueError(strings.MESSAGE_AN_RMI_SURFACE_VARIANT_CANNOT_SELECT_BOTH_EYE_AND_HAIR)
     masters, _variant, _ground_truth = _module_set()
     if "Eye_" in switch_set:
         master = masters["eye"]
@@ -389,7 +389,7 @@ def _srgb_to_linear(channel: int) -> float:
     return value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
 
 
-def _renderer_constant_texture(texture_path: str) -> tuple[float, float, float, float] | None:
+def _renderer_constant_texture(texture_path: str, *, decode_srgb=True) -> tuple[float, float, float, float] | None:
     """Convert UE's named renderer constant textures (e.g. FFFFFFFF_sRGB,
     8080FFFF_BC5, FFFFFFFF_BC4, FFFFFFFF_HDR) to a plain RGBA colour.
 
@@ -399,7 +399,8 @@ def _renderer_constant_texture(texture_path: str) -> tuple[float, float, float, 
     their uncompressed payload. Store them on the texture Mix's B socket,
     or on an RGB node if the user enables image-node replacement.
 
-    Only the ``_sRGB`` suffix is gamma-encoded. ``_BC4`` (single-channel masks)
+    Only the ``_sRGB`` suffix is gamma-encoded, and it is decoded only when
+    the consuming slot is color data. ``_BC4`` (single-channel masks)
     and ``_BC5`` (tangent-space normal maps) are UE UNORM formats that are
     never sRGB, and ``_HDR`` constants are already linear -- all three decode
     with a straight /255 normalize.
@@ -408,7 +409,7 @@ def _renderer_constant_texture(texture_path: str) -> tuple[float, float, float, 
     if match is None:
         return None
     encoded = bytes.fromhex(match.group(1))
-    if match.group(2).casefold() == "srgb":
+    if decode_srgb and match.group(2).casefold() == "srgb":
         return (*(_srgb_to_linear(channel) for channel in encoded[:3]), encoded[3] / 255.0)
     return tuple(channel / 255.0 for channel in encoded[:4])
 
@@ -489,7 +490,7 @@ def _make_colour_node(tree: bpy.types.NodeTree, image_node: bpy.types.Node, colo
 def _set_slot_colour(material, role, kind, colour):
     mix = material.node_tree.nodes.get("USE_" + role)
     if mix is None or mix.bl_idname != "ShaderNodeMix":
-        raise RuntimeError(f"RMI texture slot {role!r} has no fallback Mix")
+        raise RuntimeError(strings.MESSAGE_RMI_TEXTURE_SLOT_HAS_NO_FALLBACK_MIX.format(role=(role)))
     # Resolve the enabled socket explicitly; Mix has several hidden A/B pairs.
     identifier = "B_Float" if kind == "val" else "B_Color"
     socket = next(socket for socket in mix.inputs if socket.identifier == identifier)
@@ -716,10 +717,15 @@ def build_material(
             continue
         texture_path = _role_match(texture_values, role)
         colour = _role_match(colour_values, role)
-        texture_constant = _renderer_constant_texture(texture_path) if texture_path else None
+        texture_constant = _renderer_constant_texture(texture_path, decode_srgb=color_space == "sRGB") if texture_path else None
         fallback = texture_constant if texture_constant is not None else colour
         if fallback is None:
             fallback = _role_default_colour(kind, default)
+        # Color slots contain scene-linear Rec.709; BC4/BC5 are data even if
+        # plugged into a color slot. Other roles may contain packed vectors.
+        if color_space == "sRGB" and not (texture_constant is not None and
+                re.search(r"_(?:bc4|bc5)(?:\.|$)", texture_path, re.IGNORECASE)):
+            fallback = ue_linear_to_working(fallback)
         _set_slot_colour(material, role, kind, fallback)
         if texture_path and texture_constant is None:
             node["ue_texture_path"] = texture_path

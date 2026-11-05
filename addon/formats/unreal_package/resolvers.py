@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from ...language import strings
+
 from pathlib import Path
 
 import bpy
@@ -49,7 +51,7 @@ class PackageStaticMeshResolver:
             asset_path, profile=self.session.profile
         )
         if virtual_path is None:
-            raise ValueError(f"Unsupported StaticMesh game path: {asset_path!r}")
+            raise ValueError(strings.MESSAGE_UNSUPPORTED_STATICMESH_GAME_PATH.format(asset_path=(asset_path)))
 
         cache_key = virtual_path.casefold()
         mesh = self._mesh_cache.get(cache_key)
@@ -101,7 +103,7 @@ class PackageSkeletalMeshResolver:
             asset_path, profile=self.session.profile
         )
         if virtual_path is None:
-            raise ValueError(f"Unsupported SkeletalMesh game path: {asset_path!r}")
+            raise ValueError(strings.MESSAGE_UNSUPPORTED_SKELETALMESH_GAME_PATH.format(asset_path=(asset_path)))
 
         cache_key = virtual_path.casefold()
         asset = self._asset_cache.get(cache_key)
@@ -135,7 +137,7 @@ class PackageSkeletalMeshResolver:
                 skeleton = mesh_bind_skeleton(skeletal_mesh, skeleton)
                 if not skeleton.get("bones"):
                     raise ValueError(
-                        "The associated Skeleton has no usable linked or inline bones."
+                        strings.MESSAGE_THE_ASSOCIATED_SKELETON_HAS_NO_USABLE_LINKED_OR_INLINE_BONES
                     )
                 armature_obj = build_armature_from_bones(
                     self.context,

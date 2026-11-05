@@ -20,10 +20,10 @@ from ..profile import PROFILE as REBIRTH_PROFILE
 from ....formats.mec.importer import import_umap_paths
 from ....formats.mec.material import image_loader_override
 from ....ui.textures import TEXTURE_OPTION_NAMES, texture_properties, texture_options, draw_texture_options
-from ....formats.ue_map.package_importer import MapBrowserState, PackageMapSource, make_package_map_importer
+from ....formats.ue_map.package_importer import MapBrowserState, PackageMapSource, make_package_map_importer, component_options
 from ....formats.ue_map.streaming import StreamingMapQueue
 from ....formats.ue_map.landscapes import import_options as landscape_options
-from ....formats.ue_map import map_import
+from ....formats.ue_map import collision, map_import
 from ....formats.bnm import parser as bnm_parser
 from ....formats.bnm import storage as bnm_storage
 from ..materials import rmi_surface
@@ -142,6 +142,8 @@ class PackageSkeletalMeshResolver(package_runtime.PackageSkeletalMeshResolver):
 
 
 _VIRTUAL_UMAPS: list[str] = []
+_ALL_VIRTUAL_UMAPS: list[str] = []
+_UMAP_INCLUDE_AUTO_GEN_COLLISION = False
 _CACHE_KEY: tuple[str, str, str] | None = None
 _VIRTUAL_KDIS: list[str] = []
 _KDI_CACHE_KEY: tuple[str, str, str] | None = None
@@ -152,13 +154,13 @@ _VIRTUAL_SKELETAL_MESHES: list[str] = []
 _MESH_CACHE_KEY: tuple[str, str, str] | None = None
 _MESH_CACHE_SOURCE = ""
 _STATIC_MESH_BROWSER = package_browser.make_state(
-    "StaticMesh assets", initial_directory="End/Content", file_icon="MESH_DATA"
+    strings.LABEL_STATICMESH_ASSETS_C42540B4, initial_directory="End/Content", file_icon="MESH_DATA"
 )
 _SKELETAL_MESH_BROWSER = package_browser.make_state(
-    "SkeletalMesh assets", initial_directory="End/Content", file_icon="ARMATURE_DATA"
+    strings.LABEL_SKELETALMESH_ASSETS_9B06C3A2, initial_directory="End/Content", file_icon="ARMATURE_DATA"
 )
 _UMAP_BROWSER = package_browser.make_state(
-    "Rebirth UMAP assets",
+    strings.LABEL_REBIRTH_UMAP_ASSETS,
     initial_directory="End/Content/Level/Game/Field",
     root_directory="End/Content",
     file_icon="FILE",
@@ -211,15 +213,16 @@ def _preferences(context):
 
 def _validate_paths(game_root: str, oodle_dll: str, usmap_path: str) -> None:
     if not game_root or not os.path.isdir(game_root):
-        raise FileNotFoundError("Set a valid FINAL FANTASY VII REBIRTH install folder.")
+        raise FileNotFoundError(strings.MESSAGE_SET_A_VALID_FINAL_FANTASY_VII_REBIRTH_INSTALL_FOLDER)
     if oodle_dll and not os.path.isfile(oodle_dll):
-        raise FileNotFoundError("The configured Oodle DLL does not exist.")
+        raise FileNotFoundError(strings.MESSAGE_THE_CONFIGURED_OODLE_DLL_DOES_NOT_EXIST)
     if usmap_path and not os.path.isfile(usmap_path):
-        raise FileNotFoundError("The configured Rebirth .usmap file does not exist.")
+        raise FileNotFoundError(strings.MESSAGE_THE_CONFIGURED_REBIRTH_USMAP_FILE_DOES_NOT_EXIST)
 
 
-def refresh_umap_index(game_root: str, oodle_dll: str, usmap_path: str, *, force=False) -> list[str]:
-    global _VIRTUAL_UMAPS, _CACHE_KEY
+def refresh_umap_index(game_root: str, oodle_dll: str, usmap_path: str, *, force=False,
+                       include_auto_gen_collision=False) -> list[str]:
+    global _VIRTUAL_UMAPS, _ALL_VIRTUAL_UMAPS, _CACHE_KEY, _UMAP_INCLUDE_AUTO_GEN_COLLISION
     _validate_paths(game_root, oodle_dll, usmap_path)
     cache_key = _package_config_key(game_root, oodle_dll, usmap_path)
     if force or cache_key != _CACHE_KEY:
@@ -229,12 +232,16 @@ def refresh_umap_index(game_root: str, oodle_dll: str, usmap_path: str, *, force
             usmap_path,
             path_filter=".umap",
         )
-        _VIRTUAL_UMAPS = sorted((
+        _ALL_VIRTUAL_UMAPS = sorted((
             path for path in result.get("files", [])
             if path.lower().endswith(".umap")
-            and "/autogencollision/" not in path.replace("\\", "/").casefold()
         ), key=str.casefold)
         _CACHE_KEY = cache_key
+    _UMAP_INCLUDE_AUTO_GEN_COLLISION = bool(include_auto_gen_collision)
+    _VIRTUAL_UMAPS = [
+        path for path in _ALL_VIRTUAL_UMAPS
+        if include_auto_gen_collision or "/autogencollision/" not in path.replace("\\", "/").casefold()
+    ]
     return _VIRTUAL_UMAPS
 
 
@@ -399,7 +406,7 @@ class FF7R_UL_mesh_search_results(bpy.types.UIList):
 
 def _draw_mesh_search(layout, operator) -> None:
     layout.prop(operator, "virtual_path", icon='PACKAGE')
-    layout.prop(operator, "mesh_search_text", text="Search", icon='VIEWZOOM')
+    layout.prop(operator, "mesh_search_text", text=strings.LABEL_SEARCH, icon='VIEWZOOM')
     layout.template_list(
         FF7R_UL_mesh_search_results.__name__,
         operator.mesh_search_kind,
@@ -727,10 +734,10 @@ def _create_cutscene_skeletal_actor(
         create_variant_bone_collections=True,
     )
     if result != {'FINISHED'}:
-        raise RuntimeError(f"Building the cutscene actor's skeleton '{skeleton_path}' failed.")
+        raise RuntimeError(strings.MESSAGE_BUILDING_THE_CUTSCENE_ACTOR_S_SKELETON_FAILED.format(skeleton_path=(skeleton_path)))
     armature_obj = context.view_layer.objects.active
     if armature_obj is None or armature_obj.type != 'ARMATURE':
-        raise RuntimeError("Could not identify the built cutscene actor armature.")
+        raise RuntimeError(strings.MESSAGE_COULD_NOT_IDENTIFY_THE_BUILT_CUTSCENE_ACTOR_ARMATURE)
     armature_obj[SKELETON_ASSET_PATH_PROPERTY] = skeleton_path
     if actor_id:
         armature_obj["source_name"] = actor_id
@@ -1068,16 +1075,16 @@ def _load_cutscene_character_assets(
 
 class FF7R_REBIRTH_OT_import_cutscene_game_packages(SQEX_LoggedOperator):
     bl_idname = "import_scene.ff7r_rebirth_cutscene_game_packages"
-    bl_label = "Cutscene from Rebirth Packages"
+    bl_label = strings.LABEL_CUTSCENE_FROM_REBIRTH_PACKAGES
     bl_description = strings.REBIRTH_CUTSCENE_DESCRIPTION
     bl_options = {'REGISTER', 'UNDO'}
 
     virtual_path: bpy.props.StringProperty(
-        name="Cutscene Path",
+        name=strings.LABEL_CUTSCENE_PATH,
         description=strings.REBIRTH_CUTSCENE_VIRTUAL_PATH,
     )
     cutscene_search_text: bpy.props.StringProperty(
-        name="Search",
+        name=strings.LABEL_SEARCH,
         description=strings.REBIRTH_CUTSCENE_CUTSCENE_SEARCH_TEXT,
         options={'SKIP_SAVE'},
         update=_cutscene_search_filter_changed,
@@ -1090,21 +1097,21 @@ class FF7R_REBIRTH_OT_import_cutscene_game_packages(SQEX_LoggedOperator):
         options={'HIDDEN', 'SKIP_SAVE'},
         update=_cutscene_search_selection_changed,
     )
-    import_lights: bpy.props.BoolProperty(name="Import Lights", default=True)
+    import_lights: bpy.props.BoolProperty(name=strings.LABEL_IMPORT_LIGHTS, default=True)
     always_cast_shadows: bpy.props.BoolProperty(
-        name="Always Cast Shadows",
+        name=strings.LABEL_ALWAYS_CAST_SHADOWS_BC1060D9,
         description=strings.REBIRTH_CUTSCENE_ALWAYS_CAST_SHADOWS,
         default=False,
     )
-    import_cameras: bpy.props.BoolProperty(name="Import Cameras", default=True)
-    import_characters: bpy.props.BoolProperty(name="Import Characters", default=True)
+    import_cameras: bpy.props.BoolProperty(name=strings.LABEL_IMPORT_CAMERAS, default=True)
+    import_characters: bpy.props.BoolProperty(name=strings.LABEL_IMPORT_CHARACTERS, default=True)
 
     _persisted_props = ("import_cameras", "import_lights", "import_characters", "always_cast_shadows")
 
     def invoke(self, context, _event):
         prefs = _preferences(context)
         if prefs is None:
-            report(self, {'ERROR'}, "FF7R Rebirth add-on preferences are unavailable.")
+            report(self, {'ERROR'}, strings.MESSAGE_FF7R_REBIRTH_ADD_ON_PREFERENCES_ARE_UNAVAILABLE)
             return {'CANCELLED'}
         try:
             refresh_cutscene_index(
@@ -1113,7 +1120,7 @@ class FF7R_REBIRTH_OT_import_cutscene_game_packages(SQEX_LoggedOperator):
                 bpy.path.abspath(prefs.rebirth_usmap_path),
             )
         except Exception as exc:
-            report(self, {'ERROR'}, f"Package cutscene index failed: {exc}")
+            report(self, {'ERROR'}, strings.MESSAGE_PACKAGE_CUTSCENE_INDEX_FAILED.format(exc=(exc)))
             return {'CANCELLED'}
         self.cutscene_search_text = ""
         self._load_last_import_settings(context)
@@ -1132,14 +1139,14 @@ class FF7R_REBIRTH_OT_import_cutscene_game_packages(SQEX_LoggedOperator):
         layout.prop(self, "import_lights")
         layout.prop(self, "always_cast_shadows")
         layout.label(
-            text=f"{len(_VIRTUAL_CUTSCENES):,} Camera sequence packages indexed",
+            text=strings.LABEL_CAMERA_SEQUENCE_PACKAGES_INDEXED.format(count=(len(_VIRTUAL_CUTSCENES))),
             icon='INFO',
         )
 
     def execute(self, context):
         prefs = _preferences(context)
         if prefs is None:
-            report(self, {'ERROR'}, "FF7R Rebirth add-on preferences are unavailable.")
+            report(self, {'ERROR'}, strings.MESSAGE_FF7R_REBIRTH_ADD_ON_PREFERENCES_ARE_UNAVAILABLE)
             return {'CANCELLED'}
         root = self.virtual_path.strip().replace("\\", "/").lstrip("/")
         if root.lower().endswith(".uasset"):
@@ -1147,7 +1154,7 @@ class FF7R_REBIRTH_OT_import_cutscene_game_packages(SQEX_LoggedOperator):
         if root.casefold().endswith("_camera"):
             root = root[:-7]
         if not root:
-            report(self, {'ERROR'}, "Enter a cutscene root or _Camera package path.")
+            report(self, {'ERROR'}, strings.MESSAGE_ENTER_A_CUTSCENE_ROOT_OR_CAMERA_PACKAGE_PATH)
             return {'CANCELLED'}
         sequence_paths = {
             "camera": root + "_Camera.uasset",
@@ -1177,7 +1184,7 @@ class FF7R_REBIRTH_OT_import_cutscene_game_packages(SQEX_LoggedOperator):
                 if self.import_lights:
                     requested_kinds.add("light")
                 if not requested_kinds:
-                    raise ValueError("Select at least one cutscene import type.")
+                    raise ValueError(strings.MESSAGE_SELECT_AT_LEAST_ONE_CUTSCENE_IMPORT_TYPE)
 
                 for kind in ("camera", "character", "light", "constraint"):
                     if kind not in requested_kinds:
@@ -1267,15 +1274,14 @@ class FF7R_REBIRTH_OT_import_cutscene_game_packages(SQEX_LoggedOperator):
         except Exception as exc:
             print(f"[FF7R Cutscene] Import failed for '{root}':")
             traceback.print_exc()
-            report(self, {'ERROR'}, f"Package cutscene import failed: {exc}")
+            report(self, {'ERROR'}, strings.MESSAGE_PACKAGE_CUTSCENE_IMPORT_FAILED.format(exc=(exc)))
             return {'CANCELLED'}
         adopted = _adopt_new_scene_collections(scene, cutscene_collection, known_collections)
         object_count = len(cutscene_collection.all_objects)
         report(self,
             {'INFO'},
-            f"Imported package cutscene '{cutscene_name}' into collection "
-            f"'{cutscene_collection.name}' ({object_count} object(s)"
-            + (f", {adopted} level collection(s)" if adopted else "") + ").",
+            strings.MESSAGE_IMPORTED_PACKAGE_CUTSCENE_INTO_COLLECTION_OBJECT_S.format(cutscene_name=(cutscene_name), name=(cutscene_collection.name), object_count=(object_count))
+            + (strings.MESSAGE_LEVEL_COLLECTION_S.format(adopted=(adopted)) if adopted else "") + strings.MESSAGE_TEXT_D4191940,
         )
         self._save_last_import_settings(context)
         return {'FINISHED'}
@@ -1284,7 +1290,7 @@ class FF7R_REBIRTH_OT_import_cutscene_game_packages(SQEX_LoggedOperator):
 def _mesh_import_defaults(operator, context):
     prefs = _preferences(context)
     if prefs is None:
-        raise RuntimeError("FF7R Rebirth add-on preferences are unavailable.")
+        raise RuntimeError(strings.MESSAGE_FF7R_REBIRTH_ADD_ON_PREFERENCES_ARE_UNAVAILABLE)
     operator.offset_opposite_faces = OFFSET_FACES_BAKED if prefs.offset_mec_opposite_faces else OFFSET_FACES_NONE
 
 
@@ -1304,7 +1310,7 @@ def _mesh_import_browser(operator, context, *, refresh=False):
 def _execute_static_meshes(self, context):
     prefs = _preferences(context)
     if prefs is None:
-        report(self, {'ERROR'}, "FF7R Rebirth add-on preferences are unavailable.")
+        report(self, {'ERROR'}, strings.MESSAGE_FF7R_REBIRTH_ADD_ON_PREFERENCES_ARE_UNAVAILABLE)
         return {'CANCELLED'}
     try:
         game_root = bpy.path.abspath(prefs.rebirth_install_root)
@@ -1316,7 +1322,7 @@ def _execute_static_meshes(self, context):
             context, _STATIC_MESH_BROWSER, self.virtual_path
         )
         if not virtual_paths:
-            raise ValueError("Select at least one StaticMesh in the package browser.")
+            raise ValueError(strings.MESSAGE_SELECT_AT_LEAST_ONE_STATICMESH_IN_THE_PACKAGE_BROWSER)
         vertex_count = triangle_count = material_count = 0
         with PackageAssetSession(game_root, oodle_dll, usmap_path) as session:
             for virtual_path in virtual_paths:
@@ -1334,13 +1340,11 @@ def _execute_static_meshes(self, context):
                 triangle_count += len(obj.data.polygons)
                 material_count += len(obj.data.materials)
     except Exception as exc:
-        report(self, {'ERROR'}, f"Package StaticMesh import failed: {exc}")
+        report(self, {'ERROR'}, strings.MESSAGE_PACKAGE_STATICMESH_IMPORT_FAILED.format(exc=(exc)))
         return {'CANCELLED'}
     report(self,
         {'INFO'},
-        f"Imported {len(virtual_paths):,} Rebirth StaticMesh asset(s): "
-        f"{vertex_count:,} vertices, {triangle_count:,} triangles, "
-        f"{material_count:,} material slots",
+        strings.MESSAGE_IMPORTED_REBIRTH_STATICMESH_ASSET_S_VERTICES_TRIANGLES_MATERIA.format(count=(len(virtual_paths)), vertex_count=(vertex_count), triangle_count=(triangle_count), material_count=(material_count)),
     )
     return {'FINISHED'}
 
@@ -1348,7 +1352,7 @@ def _execute_static_meshes(self, context):
 def _execute_skeletal_meshes(self, context):
     prefs = _preferences(context)
     if prefs is None:
-        report(self, {'ERROR'}, "FF7R Rebirth add-on preferences are unavailable.")
+        report(self, {'ERROR'}, strings.MESSAGE_FF7R_REBIRTH_ADD_ON_PREFERENCES_ARE_UNAVAILABLE)
         return {'CANCELLED'}
     binding_armature = (
         context.active_object
@@ -1358,7 +1362,7 @@ def _execute_skeletal_meshes(self, context):
     if self.bind_active_armature and not self.build_skeleton and (
         binding_armature is None or binding_armature.type != 'ARMATURE'
     ):
-        report(self, {'ERROR'}, "Select the matching armature before importing, or disable Bind Active Armature.")
+        report(self, {'ERROR'}, strings.MESSAGE_SELECT_THE_MATCHING_ARMATURE_BEFORE_IMPORTING_OR_DISABLE_BIND)
         return {'CANCELLED'}
     try:
         game_root = bpy.path.abspath(prefs.rebirth_install_root)
@@ -1370,7 +1374,7 @@ def _execute_skeletal_meshes(self, context):
             context, _SKELETAL_MESH_BROWSER, self.virtual_path
         )
         if not virtual_paths:
-            raise ValueError("Select at least one SkeletalMesh in the package browser.")
+            raise ValueError(strings.MESSAGE_SELECT_AT_LEAST_ONE_SKELETALMESH_IN_THE_PACKAGE_BROWSER)
         vertex_count = triangle_count = weighted_count = influence_total = 0
         material_count = bound_count = bonamik_asset_count = 0
         # The import has to happen inside the session: building RMI
@@ -1390,7 +1394,7 @@ def _execute_skeletal_meshes(self, context):
                     skeleton_path = skeletal_mesh.get("skeletonPath")
                     if not skeleton_path:
                         raise ValueError(
-                            f"'{virtual_path}' has no associated Skeleton asset."
+                            strings.MESSAGE_HAS_NO_ASSOCIATED_SKELETON_ASSET.format(virtual_path=(virtual_path))
                         )
                     mesh_kdi_paths = _skeletal_mesh_kdi_paths(skeletal_mesh)
                     kdi_override = mesh_kdi_paths[0] if mesh_kdi_paths else ""
@@ -1416,11 +1420,11 @@ def _execute_skeletal_meshes(self, context):
                     )
                     if result != {'FINISHED'}:
                         raise RuntimeError(
-                            f"Building the associated Skeleton for '{virtual_path}' failed."
+                            strings.MESSAGE_BUILDING_THE_ASSOCIATED_SKELETON_FOR_FAILED.format(virtual_path=(virtual_path))
                         )
                     armature_obj = context.view_layer.objects.active
                     if armature_obj is None or armature_obj.type != 'ARMATURE':
-                        raise RuntimeError("Could not identify the built armature.")
+                        raise RuntimeError(strings.MESSAGE_COULD_NOT_IDENTIFY_THE_BUILT_ARMATURE)
                 obj, weighted_vertices, influence_count = import_skeletal_mesh_asset(
                     context,
                     skeletal_mesh,
@@ -1451,16 +1455,13 @@ def _execute_skeletal_meshes(self, context):
                             f"could not be stored: {exc}"
                         )
     except Exception as exc:
-        report(self, {'ERROR'}, f"Package SkeletalMesh import failed: {exc}")
+        report(self, {'ERROR'}, strings.MESSAGE_PACKAGE_SKELETALMESH_IMPORT_FAILED.format(exc=(exc)))
         return {'CANCELLED'}
     report(self,
         {'INFO'},
-        f"Imported {len(virtual_paths):,} Rebirth SkeletalMesh asset(s): "
-        f"{vertex_count:,} vertices, {triangle_count:,} triangles, "
-        f"{weighted_count:,} weighted vertices, {influence_total:,} influences, "
-        f"{material_count:,} material slots, {bound_count:,} bound"
+        strings.MESSAGE_IMPORTED_REBIRTH_SKELETALMESH_ASSET_S_VERTICES_TRIANGLES_WEIGH.format(count=(len(virtual_paths)), vertex_count=(vertex_count), triangle_count=(triangle_count), weighted_count=(weighted_count), influence_total=(influence_total), material_count=(material_count), bound_count=(bound_count))
         + (
-            f", {bonamik_asset_count:,} Bonamik data asset(s) recorded"
+            strings.MESSAGE_BONAMIK_DATA_ASSET_S_RECORDED.format(bonamik_asset_count=(bonamik_asset_count))
             if bonamik_asset_count else ""
         ),
     )
@@ -1472,19 +1473,19 @@ FF7R_REBIRTH_OT_import_static_mesh_game_packages = make_package_mesh_importer(
     bl_idname="import_scene.ff7r_rebirth_static_mesh_game_packages", module_name=__name__, mesh_kind="STATIC",
     default_virtual_path=DEFAULT_STATIC_MESH_PATH, description=strings.REBIRTH_STATIC_MESH_DESCRIPTION,
     source=PackageMeshSource(
-        "Rebirth", _mesh_import_browser, _execute_static_meshes, defaults=_mesh_import_defaults,
+        strings.LABEL_REBIRTH, _mesh_import_browser, _execute_static_meshes, defaults=_mesh_import_defaults,
         property_defaults={"offset_opposite_faces": OFFSET_FACES_BAKED},
-        material_summary="Supports updated flattened meshes and earlier conventional layouts."),
+        material_summary=strings.MESSAGE_SUPPORTS_UPDATED_FLATTENED_MESHES_AND_EARLIER_CONVENTIONAL_LAY),
 )
 FF7R_REBIRTH_OT_import_skeletal_mesh_game_packages = make_package_mesh_importer(
     class_name="FF7R_REBIRTH_OT_import_skeletal_mesh_game_packages",
     bl_idname="import_scene.ff7r_rebirth_skeletal_mesh_game_packages", module_name=__name__, mesh_kind="SKELETAL",
     description=strings.REBIRTH_SKELETAL_MESH_DESCRIPTION,
     source=PackageMeshSource(
-        "Rebirth", _mesh_import_browser, _execute_skeletal_meshes, defaults=_mesh_import_defaults,
+        strings.LABEL_REBIRTH, _mesh_import_browser, _execute_skeletal_meshes, defaults=_mesh_import_defaults,
         game_options=SKELETAL_OPTION_NAMES,
         property_defaults={"offset_opposite_faces": OFFSET_FACES_BAKED},
-        material_summary="Imports Coordinate0-Coordinate3, skin weights, and RMI_Surface materials."),
+        material_summary=strings.MESSAGE_IMPORTS_COORDINATE0_COORDINATE3_SKIN_WEIGHTS_AND_RMI_SURFACE_M),
 )
 
 
@@ -1492,14 +1493,14 @@ class FF7R_REBIRTH_OT_import_nearby_mec_terrain(SQEX_LoggedOperator):
     """Bring in only the coarse MEC culling groups near one Blender position."""
 
     bl_idname = "import_scene.ff7r_rebirth_nearby_mec_terrain"
-    bl_label = "Experimental Nearby MEC Terrain"
+    bl_label = strings.LABEL_EXPERIMENTAL_NEARBY_MEC_TERRAIN
     bl_description = (
         strings.REBIRTH_NEARBY_MEC_TERRAIN_DESCRIPTION
     )
     bl_options = {'REGISTER', 'UNDO'}
 
     continent: bpy.props.EnumProperty(
-        name="Continent",
+        name=strings.LABEL_CONTINENT,
         description=strings.REBIRTH_NEARBY_MEC_TERRAIN_CONTINENT,
         items=tuple(
             (key, config["label"], f"Use {config['label']} world origin")
@@ -1508,7 +1509,7 @@ class FF7R_REBIRTH_OT_import_nearby_mec_terrain(SQEX_LoggedOperator):
         default="WEST",
     )
     location: bpy.props.FloatVectorProperty(
-        name="Continent-local Blender location",
+        name=strings.LABEL_CONTINENT_LOCAL_BLENDER_LOCATION,
         description=(
             strings.REBIRTH_NEARBY_MEC_TERRAIN_LOCATION
         ),
@@ -1517,14 +1518,14 @@ class FF7R_REBIRTH_OT_import_nearby_mec_terrain(SQEX_LoggedOperator):
         default=(0.0, 0.0, 0.0),
     )
     place_in_world_space: bpy.props.BoolProperty(
-        name="Place at continent world origin",
+        name=strings.LABEL_PLACE_AT_CONTINENT_WORLD_ORIGIN,
         description=(
             strings.REBIRTH_NEARBY_MEC_TERRAIN_PLACE_IN_WORLD_SPACE
         ),
         default=False,
     )
     view_distance: bpy.props.FloatProperty(
-        name="View distance",
+        name=strings.LABEL_VIEW_DISTANCE,
         description=(
             strings.REBIRTH_NEARBY_MEC_TERRAIN_VIEW_DISTANCE
         ),
@@ -1541,7 +1542,7 @@ class FF7R_REBIRTH_OT_import_nearby_mec_terrain(SQEX_LoggedOperator):
     def invoke(self, context, _event):
         prefs = _preferences(context)
         if prefs is None:
-            report(self, {'ERROR'}, "FF7R Rebirth add-on preferences are unavailable.")
+            report(self, {'ERROR'}, strings.MESSAGE_FF7R_REBIRTH_ADD_ON_PREFERENCES_ARE_UNAVAILABLE)
             return {'CANCELLED'}
         self._load_last_import_settings(context)
         return context.window_manager.invoke_props_dialog(self, width=480)
@@ -1556,19 +1557,19 @@ class FF7R_REBIRTH_OT_import_nearby_mec_terrain(SQEX_LoggedOperator):
         scale = prefs.map_scale_factor if prefs else 0.01
         origin = _continent_origin_in_blender(self.continent, scale)
         box = layout.box()
-        box.label(text="Coordinates are local to the selected continent.", icon='INFO')
+        box.label(text=strings.LABEL_COORDINATES_ARE_LOCAL_TO_THE_SELECTED_CONTINENT, icon='INFO')
         placement = (
             f"World origin applied: ({origin[0]:.2f}, {origin[1]:.2f}, {origin[2]:.2f})"
             if self.place_in_world_space else
             "Terrain will be placed at continent-local coordinates."
         )
         box.label(text=placement)
-        box.label(text="Uses the game's streaming volumes, then imports coarsest LoD without textures.")
+        box.label(text=strings.LABEL_USES_THE_GAME_S_STREAMING_VOLUMES_THEN_IMPORTS_COARSEST_LOD_WI)
 
     def execute(self, context):
         prefs = _preferences(context)
         if prefs is None:
-            report(self, {'ERROR'}, "FF7R Rebirth add-on preferences are unavailable.")
+            report(self, {'ERROR'}, strings.MESSAGE_FF7R_REBIRTH_ADD_ON_PREFERENCES_ARE_UNAVAILABLE)
             return {'CANCELLED'}
 
         game_root = bpy.path.abspath(prefs.rebirth_install_root)
@@ -1650,8 +1651,7 @@ class FF7R_REBIRTH_OT_import_nearby_mec_terrain(SQEX_LoggedOperator):
                     virtual_paths = sorted(selected_paths.values(), key=_natural_path_key)
                     if not virtual_paths:
                         raise RuntimeError(
-                            "The selected point does not intersect a usable streaming volume "
-                            "in this continent's map roots."
+                            strings.MESSAGE_THE_SELECTED_POINT_DOES_NOT_INTERSECT_A_USABLE_STREAMING_VOLUM
                         )
                     nearby_collection["ff7r_mec_streaming_root"] = root_streaming_map
                     nearby_collection["ff7r_mec_streaming_roots"] = selected_roots
@@ -1711,7 +1711,7 @@ class FF7R_REBIRTH_OT_import_nearby_mec_terrain(SQEX_LoggedOperator):
         except Exception as exc:
             if not nearby_collection.children:
                 bpy.data.collections.remove(nearby_collection)
-            report(self, {'ERROR'}, f"Nearby MEC terrain import failed: {exc}")
+            report(self, {'ERROR'}, strings.MESSAGE_NEARBY_MEC_TERRAIN_IMPORT_FAILED.format(exc=(exc)))
             return {'CANCELLED'}
         finally:
             window_manager.progress_end()
@@ -1721,16 +1721,16 @@ class FF7R_REBIRTH_OT_import_nearby_mec_terrain(SQEX_LoggedOperator):
             detail = f" First failure: {failures[0][1]}" if failures else ""
             report(self,
                 {'WARNING'},
-                "The selected streaming levels contained no Massive Environment terrain." + detail,
+                strings.MESSAGE_THE_SELECTED_STREAMING_LEVELS_CONTAINED_NO_MASSIVE_ENVIRONMENT + detail,
             )
             return {'CANCELLED'}
 
         self._save_last_import_settings(context)
         message = (
-            f"Imported nearby untextured lowest-LoD MEC terrain from {maps_with_geometry} map(s)"
+            strings.MESSAGE_IMPORTED_NEARBY_UNTEXTURED_LOWEST_LOD_MEC_TERRAIN_FROM_MAP_S.format(maps_with_geometry=(maps_with_geometry))
         )
         if failures:
-            message += f"; {len(failures)} package(s) could not be scanned"
+            message += strings.MESSAGE_PACKAGE_S_COULD_NOT_BE_SCANNED.format(count=(len(failures)))
         report(self, {'INFO'}, message)
         return {'FINISHED'}
 
@@ -1738,20 +1738,23 @@ class FF7R_REBIRTH_OT_import_nearby_mec_terrain(SQEX_LoggedOperator):
 def _package_umap_defaults(operator, context):
     prefs = _preferences(context)
     if prefs is None:
-        raise RuntimeError("FF7R Rebirth add-on preferences are unavailable.")
+        raise RuntimeError(strings.MESSAGE_FF7R_REBIRTH_ADD_ON_PREFERENCES_ARE_UNAVAILABLE)
     operator.offset_opposite_faces = prefs.offset_mec_opposite_faces
     operator.scale_factor = prefs.map_scale_factor
 
 
 def _package_umap_browser(operator, context, *, refresh=False):
-    if refresh:
-        prefs = _preferences(context)
+    prefs = _preferences(context)
+    include_collision = bool(getattr(prefs, "rebirth_import_auto_gen_collision", False))
+    if refresh or include_collision != _UMAP_INCLUDE_AUTO_GEN_COLLISION:
         refresh_umap_index(
             bpy.path.abspath(prefs.rebirth_install_root),
             bpy.path.abspath(prefs.oodle_dll),
             bpy.path.abspath(prefs.rebirth_usmap_path),
+            include_auto_gen_collision=include_collision,
         )
-    return MapBrowserState(_UMAP_BROWSER, _VIRTUAL_UMAPS, key=(_CACHE_KEY, len(_VIRTUAL_UMAPS)))
+    return MapBrowserState(_UMAP_BROWSER, _VIRTUAL_UMAPS,
+                           key=(_CACHE_KEY, include_collision, len(_VIRTUAL_UMAPS)))
 
 
 def _execute_package_umaps(self, context):
@@ -1759,14 +1762,16 @@ def _execute_package_umaps(self, context):
     game_root = bpy.path.abspath(prefs.rebirth_install_root)
     oodle_dll = bpy.path.abspath(prefs.oodle_dll)
     usmap_path = bpy.path.abspath(prefs.rebirth_usmap_path)
-    if not _VIRTUAL_UMAPS:
-        refresh_umap_index(game_root, oodle_dll, usmap_path)
+    include_collision = bool(getattr(prefs, "rebirth_import_auto_gen_collision", False))
+    if not _VIRTUAL_UMAPS or include_collision != _UMAP_INCLUDE_AUTO_GEN_COLLISION:
+        refresh_umap_index(game_root, oodle_dll, usmap_path,
+                           include_auto_gen_collision=include_collision)
     _UMAP_BROWSER["paths"] = list(_VIRTUAL_UMAPS)
     virtual_paths = package_browser.resolve_paths(
         context, _UMAP_BROWSER, self.virtual_path
     )
     if not virtual_paths:
-        report(self, {'ERROR'}, "Highlight or select at least one UMAP from the package browser.")
+        report(self, {'ERROR'}, strings.MESSAGE_HIGHLIGHT_OR_SELECT_AT_LEAST_ONE_UMAP_FROM_THE_PACKAGE_BROWSER)
         return {'CANCELLED'}
     queue = StreamingMapQueue(virtual_paths, _VIRTUAL_UMAPS, content_root="End/Content")
     virtual_paths = queue.paths
@@ -1778,6 +1783,7 @@ def _execute_package_umaps(self, context):
     unresolved_total = 0
     actor_created_total = 0
     actor_missing_total: set[str] = set()
+    decal_batch = []
     failures: list[tuple[str, str]] = []
     window_manager = context.window_manager
     progress_max = len(_VIRTUAL_UMAPS) if self.recursive_import else len(virtual_paths)
@@ -1785,7 +1791,14 @@ def _execute_package_umaps(self, context):
     try:
         with tempfile.TemporaryDirectory(prefix="ff7r_mec_") as temp_dir:
             package_session = PackageAssetSession(game_root, oodle_dll, usmap_path, import_textures=self.import_textures, **texture_options(self))
+            from ....formats.ue_map.loading_regions import validate_source
+            validate_source(self, package_session)
             with package_session:
+                collision_resolver = (
+                    collision.PackageCollisionResolver(package_session, self.scale_factor)
+                    if self.import_models and self.import_collision and include_collision and
+                    getattr(prefs, "rebirth_import_collision_geometry", True) else None
+                )
                 static_mesh_resolver = (
                     PackageStaticMeshResolver(
                         context,
@@ -1818,10 +1831,11 @@ def _execute_package_umaps(self, context):
                             f"Package batch map {map_index}/{len(virtual_paths)}: {virtual_path}"
                         )
                         try:
+                            import_mec = self.import_models and "/autogencollision/" not in virtual_path.replace("\\", "/").casefold()
                             map_temp_dir = os.path.join(temp_dir, f"{map_index:04d}")
                             os.makedirs(map_temp_dir, exist_ok=True)
                             local_umap = os.path.join(map_temp_dir, os.path.basename(virtual_path))
-                            if self.import_models:
+                            if import_mec:
                                 package_session.extract_raw(virtual_path, local_umap)
                                 virtual_ubulk = os.path.splitext(virtual_path)[0] + ".ubulk"
                                 local_ubulk = os.path.splitext(local_umap)[0] + ".ubulk"
@@ -1835,17 +1849,17 @@ def _execute_package_umaps(self, context):
                                     pass
 
                             actor_payload = None
-                            if self.import_models or self.import_splines or (self.import_lights and (self.import_point_lights or self.import_spot_lights or self.import_rect_lights or self.import_directional_lights)) or self.import_light_probes or self.recursive_import:
+                            if self.import_models or self.import_cameras or self.import_helpers or (self.import_lights and (self.import_point_lights or self.import_spot_lights or self.import_rect_lights or self.import_directional_lights or self.import_skylights)) or self.import_light_probes or self.recursive_import:
                                 try:
                                     import_names, actor_payload = package_session.umap_data(virtual_path)
                                 except Exception as actor_read_error:
                                     # Actor parsing is newer and less universal than
                                     # MEC; retain the established MEC import path.
-                                    import_names = package_session.import_names(virtual_path) if self.import_models else []
+                                    import_names = package_session.import_names(virtual_path) if import_mec else []
                                     failures.append((f"{virtual_path} [actor data]", str(actor_read_error)))
                                     print(f"Package actor data read failed: {virtual_path}: {actor_read_error}")
                             else:
-                                import_names = package_session.import_names(virtual_path) if self.import_models else []
+                                import_names = package_session.import_names(virtual_path) if import_mec else []
                             try:
                                 # Check package pressure before Blender's geometry
                                 # build, retaining small useful dependency caches
@@ -1856,7 +1870,7 @@ def _execute_package_umaps(self, context):
                                 # an otherwise successful map import.
                                 print(f"Package bridge cleanup failed: {cleanup_error}")
                             normalized_local = os.path.normcase(os.path.realpath(local_umap))
-                            if self.import_models:
+                            if import_mec:
                                 try:
                                     processed, skipped, unresolved = import_umap_paths(
                                         context,
@@ -1880,7 +1894,7 @@ def _execute_package_umaps(self, context):
                                     print(f"Package MEC import failed: {virtual_path}: {mec_error}")
 
                             actor_data = (actor_payload or {}).get("actors") or []
-                            if (self.import_models or self.import_splines or self.import_lights or self.import_light_probes) and actor_data:
+                            if (self.import_models or self.import_cameras or self.import_helpers or self.import_lights or self.import_light_probes) and actor_data:
                                 try:
                                     actor_created, actor_missing = map_import.import_map_entries(
                                         actor_data,
@@ -1897,11 +1911,17 @@ def _execute_package_umaps(self, context):
                                         import_spot_lights=self.import_spot_lights,
                                         import_rect_lights=self.import_rect_lights,
                                         import_directional_lights=self.import_directional_lights,
-                                        import_splines=self.import_splines,
+                                        import_skylights=self.import_skylights,
+                                        import_height_fog=self.import_height_fog,
+                                        decal_batch=decal_batch,
+                                        import_splines=self.import_models and self.import_splines,
+                                        import_collision=include_collision and self.import_collision,
+                                        collision_mesh_resolver=collision_resolver,
                                         bake_light_parameters=self.bake_light_parameters,
                                         import_reflection_probes=self.import_light_probes,
                                         light_texture_loader=package_session,
                                         **landscape_options(self),
+                                        **component_options(self),
                                     )
                                     actor_created_total += actor_created
                                     actor_missing_total |= actor_missing
@@ -1909,7 +1929,9 @@ def _execute_package_umaps(self, context):
                                     failures.append((f"{virtual_path} [actors]", str(actor_error)))
                                     print(f"Package actor import failed: {virtual_path}: {actor_error}")
 
-                            if self.recursive_import:
+                            from ....formats.ue_map.loading_regions import create_regions
+                            actor_created_total += create_regions(context, self, package_session, queue, virtual_path, actor_data)
+                            if self.recursive_import and not self.defer_streaming_maps:
                                 queue.extend(actor_data)
                             completed_map_total += 1
                         except Exception as map_error:
@@ -1924,28 +1946,29 @@ def _execute_package_umaps(self, context):
                                 print(f"Package bridge cleanup failed: {cleanup_error}")
                         window_manager.progress_update(map_index)
     except Exception as exc:
-        report(self, {'ERROR'}, f"Package import failed: {exc}")
+        report(self, {'ERROR'}, strings.MESSAGE_PACKAGE_IMPORT_FAILED.format(exc=(exc)))
         return {'CANCELLED'}
     finally:
         window_manager.progress_end()
 
+    map_import.decals.project_decals(decal_batch)
     if not processed_total and not actor_created_total:
         detail = f" First failure: {failures[0][1]}" if failures else ""
-        report(self, {'WARNING'}, f"No selected UMAP produced importable geometry or actors.{detail}")
+        report(self, {'WARNING'}, strings.MESSAGE_NO_SELECTED_UMAP_PRODUCED_IMPORTABLE_GEOMETRY_OR_ACTORS.format(detail=(detail)))
         return {'CANCELLED'}
-    message = f"Completed {completed_map_total}/{len(virtual_paths)} package UMAP(s)"
+    message = strings.MESSAGE_COMPLETED_PACKAGE_UMAP_S.format(completed_map_total=(completed_map_total), count=(len(virtual_paths)))
     if processed_total:
-        message += f"; {processed_total} MEC dataset(s)"
+        message += strings.MESSAGE_MEC_DATASET_S.format(processed_total=(processed_total))
     if skipped_total:
-        message += f"; {skipped_total} skipped"
+        message += strings.MESSAGE_SKIPPED.format(skipped_total=(skipped_total))
     if failures:
-        message += f"; {len(failures)} stage failure(s)"
+        message += strings.MESSAGE_STAGE_FAILURE_S.format(count=(len(failures)))
     if unresolved_total:
-        message += f"; {unresolved_total} unresolved texture path(s)"
+        message += strings.MESSAGE_UNRESOLVED_TEXTURE_PATH_S.format(unresolved_total=(unresolved_total))
     if actor_created_total:
-        message += f"; {actor_created_total} actor/light object(s)"
+        message += strings.MESSAGE_ACTOR_LIGHT_OBJECT_S.format(actor_created_total=(actor_created_total))
     if actor_missing_total:
-        message += f"; {len(actor_missing_total)} actor asset(s) unavailable"
+        message += strings.MESSAGE_ACTOR_ASSET_S_UNAVAILABLE.format(count=(len(actor_missing_total)))
         missing_preview = sorted(actor_missing_total, key=str.casefold)
         if len(missing_preview) > 20:
             missing_preview = missing_preview[:20] + ["..."]
@@ -1962,7 +1985,7 @@ FF7R_REBIRTH_OT_import_mec_game_packages = make_package_map_importer(
     class_name="FF7R_REBIRTH_OT_import_mec_game_packages",
     bl_idname="import_scene.ff7r_rebirth_mec_game_packages",
     module_name=__name__,
-    source=PackageMapSource("Rebirth", _package_umap_browser, _execute_package_umaps,
+    source=PackageMapSource(strings.LABEL_REBIRTH, _package_umap_browser, _execute_package_umaps,
                             defaults=_package_umap_defaults),
     massive_environment=True,
     offset_faces_default=True,
@@ -1972,30 +1995,30 @@ FF7R_REBIRTH_OT_import_mec_game_packages = make_package_map_importer(
 
 class FF7R_REBIRTH_OT_import_kdi_game_packages(SQEX_LoggedOperator):
     bl_idname = "import_scene.ff7r_rebirth_kdi_game_packages"
-    bl_label = "KineDriver JSON from Rebirth Packages"
+    bl_label = strings.LABEL_KINEDRIVER_JSON_FROM_REBIRTH_PACKAGES
     bl_description = strings.REBIRTH_KDI_DESCRIPTION
     bl_options = {'REGISTER', 'UNDO'}
 
     virtual_path: bpy.props.StringProperty(
-        name="Package KDI",
+        name=strings.LABEL_PACKAGE_KDI,
         description=strings.REBIRTH_KDI_VIRTUAL_PATH,
         search=_search_virtual_kdis,
         search_options={'SORT'},
     )
     replace_previous_generated: bpy.props.BoolProperty(
-        name="Replace previous generated KDI layer",
+        name=strings.LABEL_REPLACE_PREVIOUS_GENERATED_KDI_LAYER,
         default=True,
     )
     # The package skeleton applies a +90-degree roll to align with the established
     # loose-JSON KDI convention. Its KDI scalar target channels therefore cycle
     # X -> Y, Y -> Z, Z -> X. Loose-file/umodel armatures retain XZY.
     translation_axis_order: bpy.props.EnumProperty(
-        name="Translation axis mapping",
+        name=strings.LABEL_TRANSLATION_AXIS_MAPPING,
         items=AXIS_ORDER_ITEMS,
         default="YZX",
     )
     scale_axis_order: bpy.props.EnumProperty(
-        name="Scale axis mapping",
+        name=strings.LABEL_SCALE_AXIS_MAPPING,
         items=AXIS_ORDER_ITEMS,
         default="YZX",
     )
@@ -2009,7 +2032,7 @@ class FF7R_REBIRTH_OT_import_kdi_game_packages(SQEX_LoggedOperator):
     def invoke(self, context, _event):
         prefs = _preferences(context)
         if prefs is None:
-            report(self, {'ERROR'}, "FF7R Rebirth add-on preferences are unavailable.")
+            report(self, {'ERROR'}, strings.MESSAGE_FF7R_REBIRTH_ADD_ON_PREFERENCES_ARE_UNAVAILABLE)
             return {'CANCELLED'}
         armature = context.active_object
         if armature and armature.type == "ARMATURE":
@@ -2028,17 +2051,17 @@ class FF7R_REBIRTH_OT_import_kdi_game_packages(SQEX_LoggedOperator):
             report(self, {'ERROR'}, str(exc))
             return {'CANCELLED'}
         if not paths:
-            report(self, {'WARNING'}, "No _KDI assets were found in the mounted game packages.")
+            report(self, {'WARNING'}, strings.MESSAGE_NO_KDI_ASSETS_WERE_FOUND_IN_THE_MOUNTED_GAME_PACKAGES)
             return {'CANCELLED'}
         return context.window_manager.invoke_props_dialog(self, width=850)
 
     def draw(self, _context):
         layout = self.layout
-        layout.label(text=f"{len(_VIRTUAL_KDIS):,} KDI assets mounted", icon='PACKAGE')
+        layout.label(text=strings.LABEL_KDI_ASSETS_MOUNTED.format(count=(len(_VIRTUAL_KDIS))), icon='PACKAGE')
         layout.prop(self, "virtual_path", icon='VIEWZOOM')
         layout.separator()
         layout.prop(self, "replace_previous_generated")
-        layout.label(text="Experimental target-axis mapping")
+        layout.label(text=strings.LABEL_EXPERIMENTAL_TARGET_AXIS_MAPPING)
         layout.prop(self, "translation_axis_order")
         layout.prop(self, "scale_axis_order")
 
@@ -2052,7 +2075,7 @@ class FF7R_REBIRTH_OT_import_kdi_game_packages(SQEX_LoggedOperator):
                 bpy.path.abspath(prefs.rebirth_usmap_path),
             )
         if virtual_path not in _VIRTUAL_KDIS:
-            report(self, {'ERROR'}, "Choose a KDI path from the package search results.")
+            report(self, {'ERROR'}, strings.MESSAGE_CHOOSE_A_KDI_PATH_FROM_THE_PACKAGE_SEARCH_RESULTS)
             return {'CANCELLED'}
 
         try:
@@ -2082,13 +2105,13 @@ class FF7R_REBIRTH_OT_import_kdi_game_packages(SQEX_LoggedOperator):
                     ),
                 )
         except Exception as exc:
-            report(self, {'ERROR'}, f"Package KDI import failed: {exc}")
+            report(self, {'ERROR'}, strings.MESSAGE_PACKAGE_KDI_IMPORT_FAILED.format(exc=(exc)))
             return {'CANCELLED'}
         if result != {'FINISHED'}:
-            report(self, {'ERROR'}, "The KDI driver generator could not complete.")
+            report(self, {'ERROR'}, strings.MESSAGE_THE_KDI_DRIVER_GENERATOR_COULD_NOT_COMPLETE)
             return {'CANCELLED'}
         self._save_last_import_settings(context)
-        report(self, {'INFO'}, f"Imported KDI drivers from {virtual_path}")
+        report(self, {'INFO'}, strings.MESSAGE_IMPORTED_KDI_DRIVERS_FROM.format(virtual_path=(virtual_path)))
         return {'FINISHED'}
 
 
@@ -2255,7 +2278,7 @@ def _restrict_skeleton_to_folder_mesh_bones(
             # ActiveBoneIndices intentionally do not.
             referenced_bones.update(mesh.get("referenceBoneNames") or [])
     if not referenced_bones:
-        raise ValueError("No mesh ReferenceSkeleton bones were found beside this Skeleton.")
+        raise ValueError(strings.MESSAGE_NO_MESH_REFERENCESKELETON_BONES_WERE_FOUND_BESIDE_THIS_SKELETO)
     return _restrict_skeleton_to_referenced_bones(
         skeleton_asset, referenced_bones
     )
@@ -2263,65 +2286,65 @@ def _restrict_skeleton_to_folder_mesh_bones(
 
 class FF7R_REBIRTH_OT_import_skeleton_game_packages(SQEX_LoggedOperator):
     bl_idname = "import_scene.ff7r_rebirth_skeleton_game_packages"
-    bl_label = "Skeleton from Rebirth Packages"
+    bl_label = strings.LABEL_SKELETON_FROM_REBIRTH_PACKAGES
     bl_description = strings.REBIRTH_SKELETON_DESCRIPTION
     bl_options = {'REGISTER', 'UNDO'}
 
     virtual_path: bpy.props.StringProperty(
-        name="Package Skeleton",
+        name=strings.LABEL_PACKAGE_SKELETON,
         description=strings.REBIRTH_KDI_VIRTUAL_PATH,
         search=_search_virtual_skeletons,
         search_options={'SORT'},
     )
     armature_name: bpy.props.StringProperty(
-        name="Armature Name",
+        name=strings.LABEL_ARMATURE_NAME,
         description=strings.REBIRTH_SKELETON_ARMATURE_NAME,
         default="",
     )
-    scale_factor: bpy.props.FloatProperty(name="Scale", default=0.01, min=0.0001, max=100.0)
+    scale_factor: bpy.props.FloatProperty(name=strings.LABEL_SCALE, default=0.01, min=0.0001, max=100.0)
     connect_bones: bpy.props.BoolProperty(
-        name="Connect bones to parent",
+        name=strings.LABEL_CONNECT_BONES_TO_PARENT,
         description=(
             strings.REBIRTH_SKELETAL_MESH_CONNECT_BONES
         ),
         default=False,
     )
     attachment_sockets: bpy.props.EnumProperty(
-        name="Attachment Sockets",
+        name=strings.LABEL_ATTACHMENT_SOCKETS,
         description=strings.REBIRTH_SKELETAL_MESH_ATTACHMENT_SOCKETS,
         items=ATTACHMENT_SOCKETS_ITEMS,
         default=ATTACHMENT_SOCKETS_EMPTIES,
     )
     setup_naive_ik: bpy.props.BoolProperty(
-        name="Create limb IK controls",
+        name=strings.LABEL_CREATE_LIMB_IK_CONTROLS,
         description=(
             strings.REBIRTH_SKELETAL_MESH_SETUP_NAIVE_IK
         ),
         default=False,
     )
     create_limbal_bone: bpy.props.BoolProperty(
-        name="Create C_Limbal eye controller",
+        name=strings.LABEL_CREATE_C_LIMBAL_EYE_CONTROLLER,
         description=(
             strings.REBIRTH_SKELETON_CREATE_LIMBAL_BONE
         ),
         default=False,
     )
     generate_mouth_controls: bpy.props.BoolProperty(
-        name="Generate Mouth Controls (experimental)",
+        name=strings.LABEL_GENERATE_MOUTH_CONTROLS_EXPERIMENTAL,
         description=(
             strings.REBIRTH_SKELETAL_MESH_GENERATE_MOUTH_CONTROLS
         ),
         default=False,
     )
     import_secondary_kdi: bpy.props.BoolProperty(
-        name="Also import secondary KDI passes",
+        name=strings.LABEL_ALSO_IMPORT_SECONDARY_KDI_PASSES,
         description=(
             strings.REBIRTH_SKELETON_IMPORT_SECONDARY_KDI
         ),
         default=True,
     )
     import_kdi: bpy.props.BoolProperty(
-        name="Import associated KDI",
+        name=strings.LABEL_IMPORT_ASSOCIATED_KDI,
         description=(
             strings.REBIRTH_SKELETON_IMPORT_KDI
         ),
@@ -2332,7 +2355,7 @@ class FF7R_REBIRTH_OT_import_skeleton_game_packages(SQEX_LoggedOperator):
         default=False,
     )
     kdi_virtual_path_override: bpy.props.StringProperty(
-        name="KDI Path Override",
+        name=strings.LABEL_KDI_PATH_OVERRIDE,
         description=(
             strings.REBIRTH_SKELETON_KDI_VIRTUAL_PATH_OVERRIDE
         ),
@@ -2340,33 +2363,33 @@ class FF7R_REBIRTH_OT_import_skeleton_game_packages(SQEX_LoggedOperator):
         options={'HIDDEN', 'SKIP_SAVE'},
     )
     referenced_bone_names_json: bpy.props.StringProperty(
-        name="Mesh ReferenceSkeleton Bones",
+        name=strings.LABEL_MESH_REFERENCESKELETON_BONES,
         description=strings.REBIRTH_SKELETON_REFERENCED_BONE_NAMES_JSON,
         default="",
         options={'HIDDEN', 'SKIP_SAVE'},
     )
     create_variant_bone_collections: bpy.props.BoolProperty(
-        name="Create variant bone collections",
+        name=strings.LABEL_CREATE_VARIANT_BONE_COLLECTIONS,
         description=(
             strings.REBIRTH_SKELETAL_MESH_CREATE_VARIANT_BONE_COLLECTIONS
         ),
         default=True,
     )
     import_mesh_referenced_bones_only: bpy.props.BoolProperty(
-        name="Only import bones used by meshes in this folder",
+        name=strings.LABEL_ONLY_IMPORT_BONES_USED_BY_MESHES_IN_THIS_FOLDER,
         description=(
             strings.REBIRTH_SKELETON_IMPORT_MESH_REFERENCED_BONES_ONLY
         ),
         default=False,
     )
     face_y_forward: bpy.props.EnumProperty(
-        name="Face Forward",
+        name=strings.LABEL_FACE_FORWARD,
         description=strings.REBIRTH_SKELETON_FACE_Y_FORWARD,
         items=FACE_FORWARD_ITEMS,
         default=FACE_FORWARD_UNREAL,
     )
     preserve_ue_axis_order: bpy.props.BoolProperty(
-        name="Keep original UE axis ordering",
+        name=strings.LABEL_KEEP_ORIGINAL_UE_AXIS_ORDERING,
         description=strings.REBIRTH_SKELETON_PRESERVE_UE_AXIS_ORDER,
         default=False,
     )
@@ -2387,7 +2410,7 @@ class FF7R_REBIRTH_OT_import_skeleton_game_packages(SQEX_LoggedOperator):
     def invoke(self, context, _event):
         prefs = _preferences(context)
         if prefs is None:
-            report(self, {'ERROR'}, "FF7R Rebirth add-on preferences are unavailable.")
+            report(self, {'ERROR'}, strings.MESSAGE_FF7R_REBIRTH_ADD_ON_PREFERENCES_ARE_UNAVAILABLE)
             return {'CANCELLED'}
         self._load_last_import_settings(context)
         try:
@@ -2400,13 +2423,13 @@ class FF7R_REBIRTH_OT_import_skeleton_game_packages(SQEX_LoggedOperator):
             report(self, {'ERROR'}, str(exc))
             return {'CANCELLED'}
         if not paths:
-            report(self, {'WARNING'}, "No _Skeleton assets were found in the mounted game packages.")
+            report(self, {'WARNING'}, strings.MESSAGE_NO_SKELETON_ASSETS_WERE_FOUND_IN_THE_MOUNTED_GAME_PACKAGES)
             return {'CANCELLED'}
         return context.window_manager.invoke_props_dialog(self, width=850)
 
     def draw(self, _context):
         layout = self.layout
-        layout.label(text=f"{len(_VIRTUAL_SKELETONS):,} Skeleton assets mounted", icon='PACKAGE')
+        layout.label(text=strings.LABEL_SKELETON_ASSETS_MOUNTED.format(count=(len(_VIRTUAL_SKELETONS))), icon='PACKAGE')
         layout.prop(self, "virtual_path", icon='VIEWZOOM')
         layout.separator()
         layout.prop(self, "armature_name")
@@ -2431,7 +2454,7 @@ class FF7R_REBIRTH_OT_import_skeleton_game_packages(SQEX_LoggedOperator):
                 bpy.path.abspath(prefs.rebirth_usmap_path),
             )
         if virtual_path not in _VIRTUAL_SKELETONS:
-            report(self, {'ERROR'}, "Choose a Skeleton path from the package search results.")
+            report(self, {'ERROR'}, strings.MESSAGE_CHOOSE_A_SKELETON_PATH_FROM_THE_PACKAGE_SEARCH_RESULTS)
             return {'CANCELLED'}
 
         kdi_override = self.kdi_virtual_path_override.strip().replace("\\", "/").lstrip("/")
@@ -2492,11 +2515,11 @@ class FF7R_REBIRTH_OT_import_skeleton_game_packages(SQEX_LoggedOperator):
                             )
                         except (TypeError, ValueError) as exc:
                             raise RuntimeError(
-                                "The SkeletalMesh ReferenceSkeleton bone list is invalid."
+                                strings.MESSAGE_THE_SKELETALMESH_REFERENCESKELETON_BONE_LIST_IS_INVALID
                             ) from exc
                         if not isinstance(decoded_bone_names, list):
                             raise RuntimeError(
-                                "The SkeletalMesh ReferenceSkeleton bone list is invalid."
+                                strings.MESSAGE_THE_SKELETALMESH_REFERENCESKELETON_BONE_LIST_IS_INVALID
                             )
                         referenced_bone_names = {
                             name for name in decoded_bone_names
@@ -2524,7 +2547,7 @@ class FF7R_REBIRTH_OT_import_skeleton_game_packages(SQEX_LoggedOperator):
                             # reason to throw away an otherwise valid skeleton import.
                             print(f"  Warning: variant bone usage could not be read: {exc}")
                 if not skeleton_asset.get("bones"):
-                    raise RuntimeError("The bridge returned no bones for this asset.")
+                    raise RuntimeError(strings.MESSAGE_THE_BRIDGE_RETURNED_NO_BONES_FOR_THIS_ASSET)
                 reduced_bone_note = ""
                 if self.import_mesh_referenced_bones_only:
                     if referenced_bone_names:
@@ -2536,7 +2559,7 @@ class FF7R_REBIRTH_OT_import_skeleton_game_packages(SQEX_LoggedOperator):
                     else:
                         if not variant_bone_usage:
                             raise RuntimeError(
-                                "Mesh bone usage is unavailable; cannot make a reduced skeleton."
+                                strings.MESSAGE_MESH_BONE_USAGE_IS_UNAVAILABLE_CANNOT_MAKE_A_REDUCED_SKELETON
                             )
                         skeleton_asset, referenced_count, retained_count = (
                             _restrict_skeleton_to_folder_mesh_bones(
@@ -2544,8 +2567,7 @@ class FF7R_REBIRTH_OT_import_skeleton_game_packages(SQEX_LoggedOperator):
                             )
                         )
                     reduced_bone_note = (
-                        f"; retained {retained_count} hierarchy bone(s) from "
-                        f"{referenced_count} mesh ReferenceSkeleton bone(s)"
+                        strings.MESSAGE_RETAINED_HIERARCHY_BONE_S_FROM_MESH_REFERENCESKELETON_BONE_S.format(retained_count=(retained_count), referenced_count=(referenced_count))
                     )
                 skeleton_stem = os.path.basename(virtual_path)
                 if skeleton_stem.lower().endswith(".uasset"):
@@ -2590,8 +2612,7 @@ class FF7R_REBIRTH_OT_import_skeleton_game_packages(SQEX_LoggedOperator):
                     if created_collections:
                         bone_count = sum(created_collections.values())
                         collection_note = (
-                            f"; created {len(created_collections)} variant bone collection(s) "
-                            f"with {bone_count} exclusive bone(s)"
+                            strings.MESSAGE_CREATED_VARIANT_BONE_COLLECTION_S_WITH_EXCLUSIVE_BONE_S.format(count=(len(created_collections)), bone_count=(bone_count))
                         )
 
                 kdi_note = ""
@@ -2620,9 +2641,9 @@ class FF7R_REBIRTH_OT_import_skeleton_game_packages(SQEX_LoggedOperator):
                             ),
                         )
                         kdi_note = (
-                            f"; also imported KDI drivers from {kdi_virtual_path}"
+                            strings.MESSAGE_ALSO_IMPORTED_KDI_DRIVERS_FROM.format(kdi_virtual_path=(kdi_virtual_path))
                             if kdi_result == {'FINISHED'}
-                            else "; the associated KDI could not be imported"
+                            else strings.MESSAGE_THE_ASSOCIATED_KDI_COULD_NOT_BE_IMPORTED
                         )
                         if kdi_result == {'FINISHED'} and secondary_kdi_assets:
                             kdi_note += _import_secondary_kdi_passes(
@@ -2630,24 +2651,24 @@ class FF7R_REBIRTH_OT_import_skeleton_game_packages(SQEX_LoggedOperator):
                                 temp_dir,
                             )
                     except RuntimeError as exc:
-                        kdi_note = f"; the associated KDI could not be imported: {exc}"
+                        kdi_note = strings.MESSAGE_THE_ASSOCIATED_KDI_COULD_NOT_BE_IMPORTED_DC4D01E8.format(exc=(exc))
                 # Build after all KDI passes, and isolate an unsupported facial
                 # profile from the otherwise successful skeleton/mesh import.
                 mouth_note = ""
                 if self.generate_mouth_controls:
                     try:
                         mouth_count = generate_mouth_rig(context, armature_obj)
-                        mouth_note = f"; added jaw control for {mouth_count} mouth bones"
+                        mouth_note = strings.MESSAGE_ADDED_JAW_CONTROL_FOR_MOUTH_BONES.format(mouth_count=(mouth_count))
                         if armature_obj.get("sqex_lip_rig"):
-                            mouth_note += " and 8 smooth lip handles"
+                            mouth_note += strings.MESSAGE_AND_8_SMOOTH_LIP_HANDLES
                     except Exception as exc:
-                        mouth_note = "; mouth controls skipped"
-                        report(self, {'WARNING'}, f"Mouth controls skipped: {exc}")
+                        mouth_note = strings.MESSAGE_MOUTH_CONTROLS_SKIPPED
+                        report(self, {'WARNING'}, strings.MESSAGE_MOUTH_CONTROLS_SKIPPED_4003C1E3.format(exc=(exc)))
         except Exception as exc:
-            report(self, {'ERROR'}, f"Package Skeleton import failed: {exc}")
+            report(self, {'ERROR'}, strings.MESSAGE_PACKAGE_SKELETON_IMPORT_FAILED.format(exc=(exc)))
             return {'CANCELLED'}
         self._save_last_import_settings(context)
-        report(self, {'INFO'}, f"Imported skeleton as '{armature_obj.name}'{reduced_bone_note}{collection_note}{kdi_note}{mouth_note}")
+        report(self, {'INFO'}, strings.MESSAGE_IMPORTED_SKELETON_AS.format(name=(armature_obj.name), reduced_bone_note=(reduced_bone_note), collection_note=(collection_note), kdi_note=(kdi_note), mouth_note=(mouth_note)))
         return {'FINISHED'}
 
 

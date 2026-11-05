@@ -12,6 +12,17 @@ def normalize_optional_input(value: str) -> str:
     return "" if value.casefold() == "n/a" else value
 
 
+def normalize_aes_key(value: str) -> str:
+    """Accept an optional hex prefix and ignore text after the 256-bit key."""
+    value = normalize_optional_input(value)
+    if not value:
+        return ""
+    if value[:2].casefold() == "0x":
+        value = value[2:]
+    # Leave short keys and invalid characters within the key for validation.
+    return "0x" + value[:64]
+
+
 @dataclass(frozen=True)
 class GamePaths:
     """Resolved filesystem inputs consumed by the package gargoyle."""
@@ -23,7 +34,7 @@ class GamePaths:
 
     def __post_init__(self):
         object.__setattr__(self, "usmap_path", normalize_optional_input(self.usmap_path))
-        object.__setattr__(self, "aes_key", normalize_optional_input(self.aes_key))
+        object.__setattr__(self, "aes_key", normalize_aes_key(self.aes_key))
 
 
 @dataclass(frozen=True)
@@ -79,5 +90,4 @@ class GameProfile:
         oodle_dll = resolve("oodle_dll")
         usmap_value = normalize_optional_input(value(self.usmap_property))
         usmap_path = abspath(usmap_value) if usmap_value else ""
-        aes_key = normalize_optional_input(value(self.aes_key_property))
-        return GamePaths(install_root, oodle_dll, usmap_path, aes_key)
+        return GamePaths(install_root, oodle_dll, usmap_path, value(self.aes_key_property))

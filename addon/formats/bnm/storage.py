@@ -7,6 +7,8 @@ audited graph in Blender Text blocks.
 
 from __future__ import annotations
 
+from ...language import strings
+
 import hashlib
 import json
 import re
@@ -72,7 +74,7 @@ def store_bnm_assets(
     objects, modifiers, constraints, or animation data.
     """
     if bpy is None:
-        raise RuntimeError("BNM persistence requires Blender's bpy module")
+        raise RuntimeError(strings.MESSAGE_BNM_PERSISTENCE_REQUIRES_BLENDER_S_BPY_MODULE)
 
     records_by_path = {
         _path_key(record["path"]): record
@@ -108,7 +110,7 @@ def store_bnm_assets(
 def stored_bnm_assets(owner: Any) -> tuple[BonamikAsset, ...]:
     """Load parsed BNM assets previously embedded on an armature or mesh."""
     if bpy is None:
-        raise RuntimeError("BNM persistence requires Blender's bpy module")
+        raise RuntimeError(strings.MESSAGE_BNM_PERSISTENCE_REQUIRES_BLENDER_S_BPY_MODULE)
     assets: list[BonamikAsset] = []
     for record in _stored_records(owner):
         text = bpy.data.texts.get(record["text"])

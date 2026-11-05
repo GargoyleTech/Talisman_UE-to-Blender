@@ -14,12 +14,12 @@ class MESH_OT_find_opposite_faces(SQEX_LoggedOperator):
     """Find overlapping opposite-facing faces and add the established UE4 offset."""
 
     bl_idname = "mesh.find_opposite_faces"
-    bl_label = "Find Opposite Faces"
+    bl_label = strings.LABEL_FIND_OPPOSITE_FACES
     bl_description = strings.SCENE_TOOLS_MESH_OT_FIND_OPPOSITE_FACES_DESCRIPTION
     bl_options = {"REGISTER", "UNDO"}
 
     subsurface_weight: bpy.props.FloatProperty(
-        name="Subsurface Weight",
+        name=strings.LABEL_SUBSURFACE_WEIGHT,
         description=strings.SCENE_TOOLS_MESH_OT_FIND_OPPOSITE_FACES_SUBSURFACE_WEIGHT,
         default=0.0,
         min=0.0,
@@ -138,7 +138,7 @@ class MESH_OT_find_opposite_faces(SQEX_LoggedOperator):
             for candidate in candidates:
                 processed += self.process_object(candidate)
         if processed:
-            report(self, {"INFO"}, f"Applied opposite-face fix to {processed} mesh object(s)")
+            report(self, {"INFO"}, strings.MESSAGE_APPLIED_OPPOSITE_FACE_FIX_TO_MESH_OBJECT_S.format(processed=(processed)))
         else:
-            report(self, {"WARNING"}, "No opposite-facing duplicate faces found in the selected objects")
+            report(self, {"WARNING"}, strings.MESSAGE_NO_OPPOSITE_FACING_DUPLICATE_FACES_FOUND_IN_THE_SELECTED_OBJEC)
         return {"FINISHED"}

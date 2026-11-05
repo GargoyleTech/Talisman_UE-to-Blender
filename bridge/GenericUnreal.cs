@@ -128,6 +128,8 @@ internal static class GenericUnreal
         // Heightfield terrain is converted independently. Never place its
         // generated Nanite backing component a second time as a rigid mesh.
         if (export.ExportType == "LandscapeNaniteComponent") return null;
+        if (export.ExportType is "GeometryCollectionComponent" or "DestructibleComponent") return "StaticMeshComponent";
+        if (export.ExportType == "PrefabComponent") return "SceneComponent";
         if (export is CUE4Parse.UE4.Assets.Exports.Component.Landscape.ULandscapeComponent) return "LandscapeComponent";
         // Keep the deformation span for a path-curve import. It must never
         // reach the rigid StaticMesh placement path before deformation exists.
@@ -144,6 +146,11 @@ internal static class GenericUnreal
         if (export is UInstancedStaticMeshComponent) return "FoliageInstancedStaticMeshComponent";
         if (export is UStaticMeshComponent) return "StaticMeshComponent";
         if (export is USkinnedMeshComponent) return "SkeletalMeshComponent";
+        // Native title subclasses retain the base capture's box/sphere
+        // contract (PUBG uses BoxReflectionCaptureSAComponent). Normalize
+        // by decoded native type so unrelated names never become probes.
+        if (export is UBoxReflectionCaptureComponent) return "BoxReflectionCaptureComponent";
+        if (export is USphereReflectionCaptureComponent) return "SphereReflectionCaptureComponent";
         // Native game subclasses may be unregistered in CUE4Parse and arrive
         // as plain UObject (e.g. HbkStaticMeshComponent). Their mesh references,
         // templates and transforms still follow the base component contract.
@@ -159,9 +166,23 @@ internal static class GenericUnreal
         {
             "SQEX_SplineRootComponent" => "SceneComponent",
             "EndTextRenderComponent" => "TextRenderComponent",
-            "StaticMeshComponent" or "SkeletalMeshComponent" or "PointLightComponent" or
+            // Hogwarts Creator Kit's LightCulling constructors call the matching
+            // stock light constructors. Preserve their authored light properties;
+            // the game's distance/visibility culling is a separate runtime system.
+            "PointLightComponentWithCullingSettings" => "PointLightComponent",
+            "SpotLightComponentWithCullingSettings" => "SpotLightComponent",
+            "RectLightComponentWithCullingSettings" => "RectLightComponent",
+            // These Hibiki subclasses serialize the ordinary base-component
+            // properties, including values inherited from Blueprint templates.
+            "HbkPointLightComponent" => "PointLightComponent",
+            "HbkSpotLightComponent" => "SpotLightComponent",
+            "HbkRectLightComponent" => "RectLightComponent",
+            "HbkDecalComponent" => "DecalComponent",
+            // The audit confirms these native 2D capture subclasses.
+            "SBSceneCaptureComponent2D" or "RSSceneCaptureComponent2D" => "SceneCaptureComponent2D",
+            "ExponentialHeightFogComponent" or "StaticMeshComponent" or "SkeletalMeshComponent" or "PointLightComponent" or
             "SpotLightComponent" or "RectLightComponent" or "TextRenderComponent" or
-            "DecalComponent" or "DirectionalLightComponent" or "CameraComponent" or "CineCameraComponent" or
+            "SceneCaptureComponent2D" or "ArrowComponent" or "BillboardComponent" or "DecalComponent" or "DirectionalLightComponent" or "SkyLightComponent" or "CameraComponent" or "CineCameraComponent" or
             "BoxReflectionCaptureComponent" or "SphereReflectionCaptureComponent" or
             "LevelStreamingAlwaysLoaded" or "LevelStreamingDynamic" or "LevelStreamingKismet" => export.ExportType,
             _ => null,
@@ -298,7 +319,7 @@ internal static class GenericUnreal
     }
 
     public static Dictionary<string, object?> MaterialTextures(
-        DefaultFileProvider provider, string assetPath, string? objectPath)
+        DefaultFileProvider provider, string assetPath, string? objectPath, bool evaluatePruning = true)
     {
         var cache = MaterialCaches.GetOrCreateValue(provider);
         var references = new Dictionary<string, (string Path, HashSet<string> Labels)>(StringComparer.OrdinalIgnoreCase);
@@ -334,7 +355,8 @@ internal static class GenericUnreal
                     var type = resolved.Class?.Name.Text ?? "";
                     if (type.StartsWith("Texture", StringComparison.OrdinalIgnoreCase))
                         textures.Add(new(resolved.GetPathName()));
-                    else if (type.Contains("MaterialFunction", StringComparison.OrdinalIgnoreCase))
+                    else if (type.Contains("MaterialFunction", StringComparison.OrdinalIgnoreCase) &&
+                        !resolved.GetPathName().StartsWith("/Script/", StringComparison.OrdinalIgnoreCase))
                     {
                         dependencies.Add(resolved.GetPathName());
                         loaders.TryAdd(resolved.GetPathName(), () => resolved.Load());
@@ -432,11 +454,16 @@ internal static class GenericUnreal
         }
         if (queue.Count > 0) warnings.Add("Material dependency traversal stopped after 256 objects.");
         cache.CacheResolvedGraph(graph);
+        var pruning = !evaluatePruning ? new MaterialTexturePruning.Result("disabled", null, [])
+            : provider.ReadShaderMaps && warnings.Count > 0
+            ? new MaterialTexturePruning.Result("unknown_inventory", null, [])
+            : MaterialTexturePruning.Read(provider, assetPath, objectPath);
         return new Dictionary<string, object?>
         {
             ["name"] = root.Name,
             ["type"] = root.Type,
-            ["textures"] = references.Values.OrderBy(entry => entry.Path, StringComparer.OrdinalIgnoreCase)
+            ["pruning"] = pruning,
+            ["textures"] = references.Values.Where(entry => pruning.Keep(entry.Path)).OrderBy(entry => entry.Path, StringComparer.OrdinalIgnoreCase)
                 .Select(entry => new { path = entry.Path, labels = entry.Labels.OrderBy(label => label).ToArray() }).ToArray(),
             ["warnings"] = warnings,
         };

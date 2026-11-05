@@ -1,5 +1,7 @@
 """Import a stock LevelSequence graph as ordinary Blender animation data."""
 
+from ...language import strings
+
 from collections import defaultdict
 import json
 import math
@@ -20,7 +22,7 @@ new_curves = action_curves._action_curves
 def channel(data, graph, label, default=0):
     result = Channel(data, default)
     if result.weighted:
-        graph.warn(f"Weighted tangents approximated by unweighted cubic samples: {label}")
+        graph.warn(strings.MESSAGE_WEIGHTED_TANGENTS_APPROXIMATED_BY_UNWEIGHTED_CUBIC_SAMPLES.format(label=(label)))
     return result
 
 
@@ -54,7 +56,7 @@ class Importer:
         self.fps = self.scene.render.fps / self.scene.render.fps_base
         self.end_frame = start_frame + self.graph.duration * self.fps
         if self.end_frame - start_frame > max_samples:
-            raise ValueError(f"Sequence exceeds the {max_samples:,}-sample safety limit.")
+            raise ValueError(strings.MESSAGE_SEQUENCE_EXCEEDS_THE_SAMPLE_SAFETY_LIMIT.format(max_samples=(max_samples)))
         self.initial_objects = {obj.as_pointer() for obj in bpy.data.objects}
         self.initial_actions = {action.as_pointer() for action in bpy.data.actions}
         self.initial_markers = {marker.as_pointer() for marker in self.scene.timeline_markers}
@@ -113,7 +115,7 @@ class Importer:
                 if (sample := self._read_property(target, path)) is not None}
         occupied = data is not None and (data.action is not None or any(not track.mute for track in data.nla_tracks))
         if occupied and not self.replace_existing:
-            self.graph.warn(f"Existing animation preserved; skipped animation on {target.name}. Enable Replace Existing Animation to apply it.")
+            self.graph.warn(strings.MESSAGE_EXISTING_ANIMATION_PRESERVED_SKIPPED_ANIMATION_ON_ENABLE_REPLA.format(name=(target.name)))
             self.prepared[target] = False
         else:
             if occupied:
@@ -238,7 +240,7 @@ class Importer:
             matches = {match.root.as_pointer(): match for match in matches if match is not None}
             if len(matches) == 1:
                 return next(iter(matches.values()))
-            self.graph.warn(f"Non-local sequence binding ID is not resolved: {reference}")
+            self.graph.warn(strings.MESSAGE_NON_LOCAL_SEQUENCE_BINDING_ID_IS_NOT_RESOLVED.format(reference=(reference)))
             return None
         return self.resolver.resolve(current, reference.get("Guid")) if current else None
 
@@ -251,7 +253,7 @@ class Importer:
             for side in ("EaseIn", "EaseOut"):
                 function = instance.sequence.resolve((easing.get(side) or {}).get("Object"))
                 if function and (function.get("Properties") or {}).get("Type") not in (None, "Linear", "EMovieSceneBuiltInEasing::Linear"):
-                    self.graph.warn(f"Non-linear section easing approximated as linear: {section.get('Name')}")
+                    self.graph.warn(strings.MESSAGE_NON_LINEAR_SECTION_EASING_APPROXIMATED_AS_LINEAR.format(value=(section.get('Name'))))
             yield section, lower, upper
 
     def plan(self):
@@ -275,7 +277,7 @@ class Importer:
                         if rig:
                             self.clip_specs[rig].extend((instance, section, lo, hi) for section, lo, hi in self._sections(instance, track))
                         else:
-                            self.graph.warn(f"No unique armature for animation binding {binding.get('Name')}")
+                            self.graph.warn(strings.MESSAGE_NO_UNIQUE_ARMATURE_FOR_ANIMATION_BINDING.format(value=(binding.get('Name'))))
                 elif kind in {"MovieSceneSpawnTrack", "MovieSceneVisibilityTrack"}:
                     if actor:
                         for section, lo, hi in self._sections(instance, track):
@@ -301,13 +303,13 @@ class Importer:
                         if camera:
                             self.cuts.append((lo, hi, camera, instance.key.count("/")))
                         else:
-                            self.graph.warn(f"Unresolved camera cut: {instance.sequence.path} / {section.get('Name')}")
+                            self.graph.warn(strings.MESSAGE_UNRESOLVED_CAMERA_CUT.format(path=(instance.sequence.path), value=(section.get('Name'))))
                 else:
                     self.unsupported(instance, track)
 
     def unsupported(self, instance, track):
         self.stats["unsupportedTracks"] += 1
-        self.graph.warn(f"Unsupported track: {track.get('Type')} / {track.get('Name')} in {instance.sequence.path}")
+        self.graph.warn(strings.MESSAGE_UNSUPPORTED_TRACK_IN.format(value=(track.get('Type')), value_2=(track.get('Name')), path=(instance.sequence.path)))
         # Keep authored trigger times as labelled timeline markers, but never
         # execute Blueprint functions, Wwise events, or other gameplay logic.
         for section, lo, hi in self._sections(instance, track):
@@ -382,7 +384,7 @@ class Importer:
                 properties = section.get("Properties") or {}
                 blend = _blend_type(properties)
                 if blend not in {"Absolute", "Additive"}:
-                    self.graph.warn(f"Unsupported transform blend {blend}: {section.get('Name')}")
+                    self.graph.warn(strings.MESSAGE_UNSUPPORTED_TRANSFORM_BLEND.format(blend=(blend), value=(section.get('Name'))))
                     continue
                 channels = []
                 mask = int(number((properties.get("TransformMask") or {}).get("Mask"), 511))
@@ -453,6 +455,9 @@ class Importer:
                     for spec_path, instance, curves, lo, hi, convert in specifications:
                         if path == spec_path and lo <= seconds < hi:
                             sample = tuple(convert(curve.sample(instance.local_time(seconds))) for curve in curves)
+                            if isinstance(owner, bpy.types.Light) and path == 'color' and len(sample) == 3:
+                                from ...core.blender.colors import ue_linear_to_working
+                                sample = ue_linear_to_working(sample)
                     values.append(sample)
                 output[path] = values
             self.add_action(owner, output, frames)
@@ -504,17 +509,17 @@ class Importer:
                         self.actions.append(result[0])
                         self.stats["actions"] += 1
                         if animation.get("additiveBaked"):
-                            self.graph.warn(f"Additive section is imported as an absolute baked pose, not a runtime additive layer: {path}")
+                            self.graph.warn(strings.MESSAGE_ADDITIVE_SECTION_IS_IMPORTED_AS_AN_ABSOLUTE_BAKED_POSE_NOT_A_R.format(path=(path)))
                     action = cache[key]
                     speed = number(params.get("PlayRate"), 1)
                     if speed <= 0:
-                        raise ValueError("Nonpositive animation PlayRate is not supported; use bReverse for reverse playback.")
+                        raise ValueError(strings.MESSAGE_NONPOSITIVE_ANIMATION_PLAYRATE_IS_NOT_SUPPORTED_USE_BREVERSE_F)
                     tick_rate = float(instance.sequence.tick_rate)
                     trim_start = number(params.get("StartFrameOffset")) / tick_rate + number(params.get("StartOffset"))
                     trim_end = number(params.get("EndFrameOffset")) / tick_rate + number(params.get("EndOffset"))
                     crop_start, crop_end = trim_start*self.fps, action.frame_end-trim_end*self.fps
                     if crop_end <= crop_start:
-                        raise ValueError("Animation section trims away the whole clip.")
+                        raise ValueError(strings.MESSAGE_ANIMATION_SECTION_TRIMS_AWAY_THE_WHOLE_CLIP)
                     parent_speed = 1 / float(instance.scale * instance.sequence.tick_rate)
                     section_start, _ = bounds(section.get("Properties") or {}, instance.sequence.playback)
                     elapsed = (lo - instance.root_time(section_start)) * parent_speed * speed * self.fps
@@ -548,7 +553,7 @@ class Importer:
                     cycle_length = length / (parent_speed * speed)
                     seam = self.frame(lo) + (length-first) / (parent_speed*speed)
                     if (self.frame(hi)-self.frame(lo)) / cycle_length > 10000:
-                        self.graph.warn(f"Fast animation loops resampled at scene FPS (seam limit reached): {path}")
+                        self.graph.warn(strings.MESSAGE_FAST_ANIMATION_LOOPS_RESAMPLED_AT_SCENE_FPS_SEAM_LIMIT_REACHED.format(path=(path)))
                         seam = self.frame(hi)
                     while seam < self.frame(hi) - 1e-6:
                         for frame, sample in ((seam-0.0001, crop_start if params.get("bReverse") else crop_end),
@@ -561,7 +566,7 @@ class Importer:
                             point.interpolation = "LINEAR"
                     self.stats["animationStrips"] += 1
                 except Exception as exc:
-                    self.graph.warn(f"Animation section unavailable ({path}) on {rig.name} [{animations.skeleton_path(rig)}]: {exc}")
+                    self.graph.warn(strings.MESSAGE_ANIMATION_SECTION_UNAVAILABLE_ON.format(path=(path), name=(rig.name), value=(animations.skeleton_path(rig)), exc=(exc)))
             frames = self.samples(time for _, _, _, lo, hi, _ in clips for time in (lo, hi))
             for frame in frames:
                 seconds = (frame-self.start_frame)/self.fps
@@ -584,14 +589,14 @@ class Importer:
             properties = section.get("Properties") or {}
             actor = self.binding_reference(instance, properties.get("ConstraintBindingID"))
             if actor is None:
-                self.graph.warn(f"Unresolved attachment target: {section.get('Name')}")
+                self.graph.warn(strings.MESSAGE_UNRESOLVED_ATTACHMENT_TARGET.format(value=(section.get('Name'))))
                 continue
             target = actor.component(properties.get("AttachComponentName")) or actor.root
             socket = properties.get("AttachSocketName") or ""
             if socket and socket != "None":
                 target = self.socket_target(target, socket)
                 if target is None:
-                    self.graph.warn(f"Attachment socket or bone unavailable: {section.get('Name')} / {socket}")
+                    self.graph.warn(strings.MESSAGE_ATTACHMENT_SOCKET_OR_BONE_UNAVAILABLE.format(value=(section.get('Name')), socket=(socket)))
                     continue
             dependencies, visited = [target], set()
             cyclic = False
@@ -608,12 +613,12 @@ class Importer:
                 dependencies.extend(constraint.target for constraint in dependency.constraints
                                     if hasattr(constraint, "target") and constraint.target is not None)
             if cyclic or target in children(owner):
-                self.graph.warn(f"Cyclic attachment skipped: {section.get('Name')}")
+                self.graph.warn(strings.MESSAGE_CYCLIC_ATTACHMENT_SKIPPED.format(value=(section.get('Name'))))
                 continue
             rules = [str(properties.get(key, "KeepRelative")) for key in
                      ("AttachmentLocationRule", "AttachmentRotationRule", "AttachmentScaleRule")]
             if any("KeepRelative" not in rule for rule in rules):
-                self.graph.warn(f"Non-relative attachment rules not imported: {section.get('Name')}")
+                self.graph.warn(strings.MESSAGE_NON_RELATIVE_ATTACHMENT_RULES_NOT_IMPORTED.format(value=(section.get('Name'))))
                 continue
             if not self.available(owner):
                 continue
@@ -640,7 +645,7 @@ class Importer:
                 payload = self.mounted.skeleton_asset(animations.skeleton_path(rig))
                 socket = next((item for item in payload.get("sockets") or [] if item.get("name") == name), None)
             except Exception as exc:
-                self.graph.warn(f"Socket metadata unavailable ({name}): {exc}")
+                self.graph.warn(strings.MESSAGE_SOCKET_METADATA_UNAVAILABLE.format(name=(name), exc=(exc)))
             if not socket:
                 return None
             bone_name = socket.get("boneName") or ""
@@ -700,7 +705,7 @@ class Importer:
         self.stats["textureFailures"] = getattr(self.mounted, "failed", 0)
         self.stats["materialFailures"] = getattr(self.mounted, "failed_materials", 0)
         if self.stats["textureFailures"] or self.stats["materialFailures"]:
-            self.graph.warn(f"Unavailable textures: {self.stats['textureFailures']}; unreadable materials: {self.stats['materialFailures']}. Empty labelled nodes are retained; see console for asset paths.")
+            self.graph.warn(strings.MESSAGE_UNAVAILABLE_TEXTURES_UNREADABLE_MATERIALS_EMPTY_LABELLED_NODES.format(value=(self.stats['textureFailures']), value_2=(self.stats['materialFailures'])))
         self.stats["unresolvedBindings"] = self.resolver.unresolved
         self.stats["warnings"] = self.graph.warnings
         report_text = bpy.data.texts.new("UE Sequence Report | " + self.collection.name)

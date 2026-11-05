@@ -177,8 +177,7 @@ def import_umap_paths(
 
             if export_table_offset < 0 or import_table_end < export_table_offset or import_table_end > len(umap_data):
                 raise ValueError(
-                    f"Invalid import table range: start={export_table_offset} end={import_table_end} "
-                    f"umap_size={len(umap_data)}"
+                    strings.MESSAGE_INVALID_IMPORT_TABLE_RANGE_START_END_UMAP_SIZE.format(export_table_offset=(export_table_offset), import_table_end=(import_table_end), count=(len(umap_data)))
                 )
 
             import_hashes = build_import_hash_table(umap_data, export_table_offset, import_table_end)
@@ -310,19 +309,19 @@ def import_umap_paths(
 
 class FF7R_REBIRTH_OT_import_mec_umap(SQEX_LoggedOperator):
     bl_idname = "import_scene.ff7r_rebirth_mec_umap"
-    bl_label = "FF7R Massive Environment UMAP (.umap)"
+    bl_label = strings.LABEL_FF7R_MASSIVE_ENVIRONMENT_UMAP_UMAP
     bl_description = (
         strings.LOOSE_MAP_DESCRIPTION
     )
     bl_options = {'REGISTER', 'UNDO'}
 
     directory:   bpy.props.StringProperty(subtype='DIR_PATH', options={'SKIP_SAVE'})
-    files:       bpy.props.CollectionProperty(name="File List", type=bpy.types.OperatorFileListElement, options={'SKIP_SAVE'})
+    files:       bpy.props.CollectionProperty(name=strings.LABEL_FILE_LIST, type=bpy.types.OperatorFileListElement, options={'SKIP_SAVE'})
     filter_glob: bpy.props.StringProperty(default="*.umap", options={'HIDDEN'})
 
     # Fallback texture settings - used when addon prefs are inaccessible (Blender 4.5 bug)
     fallback_tex_root: bpy.props.StringProperty(
-        name="Texture Root",
+        name=strings.LABEL_TEXTURE_ROOT,
         description=(
             strings.LOOSE_MAP_FALLBACK_TEX_ROOT
         ),
@@ -330,19 +329,19 @@ class FF7R_REBIRTH_OT_import_mec_umap(SQEX_LoggedOperator):
         subtype='DIR_PATH',
     )
     fallback_tex_ext: bpy.props.StringProperty(
-        name="Texture extension",
+        name=strings.LABEL_TEXTURE_EXTENSION,
         description=strings.LOOSE_MAP_FALLBACK_TEX_EXT,
         default="dds",
     )
 
     import_originals: bpy.props.BoolProperty(
-        name="Import originals at origin",
+        name=strings.LABEL_IMPORT_ORIGINALS_AT_ORIGIN,
         description=strings.LOOSE_MAP_IMPORT_ORIGINALS,
         default=False,
     )
 
     create_map_origin: bpy.props.BoolProperty(
-        name="Create map origin",
+        name=strings.LABEL_CREATE_MAP_ORIGIN,
         description=(
             strings.LOOSE_MAP_CREATE_MAP_ORIGIN
         ),
@@ -350,7 +349,7 @@ class FF7R_REBIRTH_OT_import_mec_umap(SQEX_LoggedOperator):
     )
 
     offset_opposite_faces: bpy.props.BoolProperty(
-        name="Offset opposite overlapping faces",
+        name=strings.LABEL_OFFSET_OPPOSITE_OVERLAPPING_FACES,
         description=(
             strings.LOOSE_MAP_OFFSET_OPPOSITE_FACES
         ),
@@ -358,7 +357,7 @@ class FF7R_REBIRTH_OT_import_mec_umap(SQEX_LoggedOperator):
     )
 
     import_sway: bpy.props.BoolProperty(
-        name="Import wind sway as shape keys",
+        name=strings.LABEL_IMPORT_WIND_SWAY_AS_SHAPE_KEYS,
         description=(
             strings.LOOSE_MAP_IMPORT_SWAY
         ),
@@ -366,18 +365,18 @@ class FF7R_REBIRTH_OT_import_mec_umap(SQEX_LoggedOperator):
     )
 
     lod_mode: bpy.props.EnumProperty(
-        name="LoD level",
+        name=strings.LABEL_LOD_LEVEL,
         description=strings.LOOSE_MAP_LOD_MODE,
         items=(
-            ("QUALITY", "Quality", strings.LOOSE_MAP_LOD_MODE_QUALITY),
-            ("LEVEL", "Level", strings.LOOSE_MAP_LOD_MODE_LEVEL),
-            ("ALL", "All LoDs", strings.LOOSE_MAP_LOD_MODE_ALL),
+            ("QUALITY", strings.LABEL_QUALITY, strings.LOOSE_MAP_LOD_MODE_QUALITY),
+            ("LEVEL", strings.LABEL_LEVEL, strings.LOOSE_MAP_LOD_MODE_LEVEL),
+            ("ALL", strings.LABEL_ALL_LODS, strings.LOOSE_MAP_LOD_MODE_ALL),
         ),
         default="QUALITY",
     )
 
     lod_quality: bpy.props.FloatProperty(
-        name="Quality",
+        name=strings.LABEL_QUALITY,
         description=strings.LOOSE_MAP_LOD_QUALITY,
         default=1.0,
         min=0.0,
@@ -386,7 +385,7 @@ class FF7R_REBIRTH_OT_import_mec_umap(SQEX_LoggedOperator):
     )
 
     lod_level: bpy.props.IntProperty(
-        name="Level",
+        name=strings.LABEL_LEVEL,
         description=strings.LOOSE_MAP_LOD_LEVEL,
         default=0,
         min=-13,
@@ -396,7 +395,7 @@ class FF7R_REBIRTH_OT_import_mec_umap(SQEX_LoggedOperator):
     )
 
     scale_factor: bpy.props.FloatProperty(
-        name="Scale",
+        name=strings.LABEL_SCALE,
         description=strings.LOOSE_MAP_SCALE_FACTOR,
         default=0.01,
         min=0.0001, max=100.0,
@@ -433,7 +432,7 @@ class FF7R_REBIRTH_OT_import_mec_umap(SQEX_LoggedOperator):
         layout.prop(self, "create_map_origin")
         layout.prop(self, "offset_opposite_faces")
         layout.prop(self, "import_sway")
-        layout.label(text="LOD Level")
+        layout.label(text=strings.LABEL_LOD_LEVEL_844116FD)
         layout.prop(self, "lod_mode", expand=True)
         if self.lod_mode == "QUALITY":
             layout.prop(self, "lod_quality", slider=True)
@@ -450,17 +449,17 @@ class FF7R_REBIRTH_OT_import_mec_umap(SQEX_LoggedOperator):
         prefs = _get_addon_preferences(context)
         if prefs:
             box = layout.box()
-            box.label(text="Texture Lookup", icon='TEXTURE')
+            box.label(text=strings.LABEL_TEXTURE_LOOKUP, icon='TEXTURE')
             box.prop(prefs, "game_texture_root")
             row = box.row()
-            row.label(text="Extension:")
+            row.label(text=strings.LABEL_EXTENSION)
             row.prop(prefs, "texture_extension", text="")
         else:
             box = layout.box()
-            box.label(text="Texture Lookup (Preferences unavailable)", icon='INFO')
+            box.label(text=strings.LABEL_TEXTURE_LOOKUP_PREFERENCES_UNAVAILABLE, icon='INFO')
             box.prop(self, "fallback_tex_root")
             row = box.row()
-            row.label(text="Extension:")
+            row.label(text=strings.LABEL_EXTENSION)
             row.prop(self, "fallback_tex_ext", text="")
 
     def execute(self, context):
@@ -487,7 +486,7 @@ class FF7R_REBIRTH_OT_import_mec_umap(SQEX_LoggedOperator):
             )
 
         if processed == 0:
-            report(self, {'WARNING'}, "No valid MassiveEnvironmentComponent0 found in selected files.")
+            report(self, {'WARNING'}, strings.MESSAGE_NO_VALID_MASSIVEENVIRONMENTCOMPONENT0_FOUND_IN_SELECTED_FILES)
         else:
             msg = f"Imported {processed} file(s)"
             if skipped:
@@ -497,7 +496,7 @@ class FF7R_REBIRTH_OT_import_mec_umap(SQEX_LoggedOperator):
         if unresolved_count:
             report(self,
                 {'WARNING'},
-                f"{unresolved_count} unknown texture hash(es) - see console for details",
+                strings.MESSAGE_UNKNOWN_TEXTURE_HASH_ES_SEE_CONSOLE_FOR_DETAILS.format(unresolved_count=(unresolved_count)),
             )
 
         self._save_last_import_settings(context)
@@ -509,7 +508,7 @@ FF7R_REBIRTH_OT_import_mec_umap.__annotations__.update(texture_properties())
 if hasattr(bpy.types, "FileHandler"):
     class FF7R_REBIRTH_FH_import_mec_umap(bpy.types.FileHandler):
         bl_idname = "FF7R_REBIRTH_FH_import_mec_umap"
-        bl_label = "FF7R Massive Environment UMAP"
+        bl_label = strings.LABEL_FF7R_MASSIVE_ENVIRONMENT_UMAP
         bl_import_operator = FF7R_REBIRTH_OT_import_mec_umap.bl_idname
         bl_file_extensions = ".umap"
 

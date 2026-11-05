@@ -51,7 +51,7 @@ class SQEX_PG_package_asset_browser(bpy.types.PropertyGroup):
     active_index: bpy.props.IntProperty(default=0)
     current_directory: bpy.props.StringProperty(default="")
     filter_text: bpy.props.StringProperty(
-        name="Search",
+        name=strings.LABEL_SEARCH,
         description=strings.SHARED_PACKAGE_ASSET_BROWSER_FILTER_TEXT,
         options={"TEXTEDIT_UPDATE"},
         update=_filter_changed,
@@ -82,7 +82,7 @@ class SQEX_UL_package_assets(bpy.types.UIList):
 
 class SQEX_OT_package_asset_folder(SQEX_LoggedOperator):
     bl_idname = "wm.sqex_package_asset_folder"
-    bl_label = "Open Package Folder"
+    bl_label = strings.LABEL_OPEN_PACKAGE_FOLDER
     bl_options = {"INTERNAL"}
     virtual_path: bpy.props.StringProperty()
 
@@ -96,7 +96,7 @@ class SQEX_OT_package_asset_folder(SQEX_LoggedOperator):
 
 class SQEX_OT_package_asset_up(SQEX_LoggedOperator):
     bl_idname = "wm.sqex_package_asset_up"
-    bl_label = "Parent Folder"
+    bl_label = strings.LABEL_PARENT_FOLDER
     bl_options = {"INTERNAL"}
 
     def execute(self, context):
@@ -117,12 +117,12 @@ class SQEX_OT_package_asset_up(SQEX_LoggedOperator):
 
 class SQEX_OT_package_asset_selection(SQEX_LoggedOperator):
     bl_idname = "wm.sqex_package_asset_selection"
-    bl_label = "Change Package Asset Selection"
+    bl_label = strings.LABEL_CHANGE_PACKAGE_ASSET_SELECTION
     bl_options = {"INTERNAL"}
     mode: bpy.props.EnumProperty(items=(
-        ("SELECT", "Select Visible", strings.SHARED_PACKAGE_ASSET_SELECTION_MODE_SELECT),
-        ("CLEAR", "Clear All", strings.SHARED_PACKAGE_ASSET_SELECTION_MODE_CLEAR),
-        ("INVERT", "Invert Visible", strings.SHARED_PACKAGE_ASSET_SELECTION_MODE_INVERT),
+        ("SELECT", strings.LABEL_SELECT_VISIBLE, strings.SHARED_PACKAGE_ASSET_SELECTION_MODE_SELECT),
+        ("CLEAR", strings.LABEL_CLEAR_ALL, strings.SHARED_PACKAGE_ASSET_SELECTION_MODE_CLEAR),
+        ("INVERT", strings.LABEL_INVERT_VISIBLE, strings.SHARED_PACKAGE_ASSET_SELECTION_MODE_INVERT),
     ))
 
     def execute(self, context):
@@ -226,7 +226,7 @@ def _matches_shortcut(event, binding, held_keys=()) -> bool:
 
 class SQEX_OT_package_asset_dialog_shortcuts(bpy.types.Operator):
     bl_idname = "wm.sqex_package_asset_dialog_shortcuts"
-    bl_label = "Package Asset Dialog Shortcuts"
+    bl_label = strings.LABEL_PACKAGE_ASSET_DIALOG_SHORTCUTS
     bl_options = {"INTERNAL"}
 
     def invoke(self, context, _event):
@@ -263,7 +263,7 @@ class SQEX_OT_package_asset_select_all_visible(SQEX_LoggedOperator):
     """Apply the File Browser Select All shortcut to the visible checklist."""
 
     bl_idname = "wm.sqex_package_asset_select_all_visible"
-    bl_label = "Select All Visible Package Assets"
+    bl_label = strings.LABEL_SELECT_ALL_VISIBLE_PACKAGE_ASSETS
     bl_options = {"INTERNAL"}
 
     @classmethod
@@ -289,7 +289,7 @@ class SQEX_OT_package_asset_toggle_highlighted(SQEX_LoggedOperator):
     """Toggle the checkbox for the highlighted package asset."""
 
     bl_idname = "wm.sqex_package_asset_toggle_highlighted"
-    bl_label = "Toggle Highlighted Package Asset"
+    bl_label = strings.LABEL_TOGGLE_HIGHLIGHTED_PACKAGE_ASSET
     bl_options = {"INTERNAL"}
 
     @classmethod
@@ -436,7 +436,7 @@ def make_state(
         initial_directory.casefold() == root_directory.casefold()
         or initial_directory.casefold().startswith(root_directory.casefold() + "/")
     ):
-        raise ValueError("initial_directory must be inside root_directory")
+        raise ValueError(strings.MESSAGE_INITIAL_DIRECTORY_MUST_BE_INSIDE_ROOT_DIRECTORY)
     return {
         "asset_label": asset_label,
         "paths": [],
@@ -538,15 +538,14 @@ def draw(layout, context, state: dict[str, Any], *, rows: int = 12) -> None:
     header = layout.row(align=True)
     header.label(
         text=(
-            f"{len(state['paths']):,} {state['asset_label']} available — "
-            f"{len(state['selected']):,} selected"
+            strings.LABEL_AVAILABLE_SELECTED.format(count=(len(state['paths'])), value=(state['asset_label']), count_2=(len(state['selected'])))
         ),
         icon="PACKAGE",
     )
     header.operator(
         SQEX_OT_package_asset_up.bl_idname, text="", icon="FILE_PARENT"
     )
-    header.label(text=state["directory"] or "Package root")
+    header.label(text=state["directory"] or strings.LABEL_PACKAGE_ROOT)
     layout.prop(browser, "filter_text", text="", icon="VIEWZOOM")
     layout.template_list(
         SQEX_UL_package_assets.__name__,
@@ -559,13 +558,13 @@ def draw(layout, context, state: dict[str, Any], *, rows: int = 12) -> None:
     )
     selection = layout.row(align=True)
     selection.operator(
-        SQEX_OT_package_asset_selection.bl_idname, text="Select Visible"
+        SQEX_OT_package_asset_selection.bl_idname, text=strings.LABEL_SELECT_VISIBLE
     ).mode = "SELECT"
     selection.operator(
-        SQEX_OT_package_asset_selection.bl_idname, text="Invert Visible"
+        SQEX_OT_package_asset_selection.bl_idname, text=strings.LABEL_INVERT_VISIBLE
     ).mode = "INVERT"
     selection.operator(
-        SQEX_OT_package_asset_selection.bl_idname, text="Clear All"
+        SQEX_OT_package_asset_selection.bl_idname, text=strings.LABEL_CLEAR_ALL
     ).mode = "CLEAR"
 
 

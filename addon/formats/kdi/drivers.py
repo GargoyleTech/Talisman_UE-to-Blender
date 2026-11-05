@@ -49,12 +49,12 @@ _HEADER_CALLBACK_KEY = "_sqex_kdi_header_callback"
 
 
 AXIS_ORDER_ITEMS = (
-    ("XYZ", "X → X, Y → Y, Z → Z", strings.KDI_AXIS_XYZ),
-    ("XZY", "X → X, Y → Z, Z → Y (Unreal)", strings.KDI_AXIS_XZY),
-    ("YXZ", "X → Y, Y → X, Z → Z", strings.KDI_AXIS_YXZ),
-    ("YZX", "X → Y, Y → Z, Z → X (Blender)", strings.KDI_AXIS_YZX),
-    ("ZXY", "X → Z, Y → X, Z → Y", strings.KDI_AXIS_ZXY),
-    ("ZYX", "X → Z, Y → Y, Z → X", strings.KDI_AXIS_ZYX),
+    ("XYZ", strings.LABEL_X_X_Y_Y_Z_Z, strings.KDI_AXIS_XYZ),
+    ("XZY", strings.LABEL_X_X_Y_Z_Z_Y_UNREAL, strings.KDI_AXIS_XZY),
+    ("YXZ", strings.LABEL_X_Y_Y_X_Z_Z, strings.KDI_AXIS_YXZ),
+    ("YZX", strings.LABEL_X_Y_Y_Z_Z_X_BLENDER, strings.KDI_AXIS_YZX),
+    ("ZXY", strings.LABEL_X_Z_Y_X_Z_Y, strings.KDI_AXIS_ZXY),
+    ("ZYX", strings.LABEL_X_Z_Y_Y_Z_X, strings.KDI_AXIS_ZYX),
 )
 
 # The loose JSON KDI workflow is the reference frame used by this module.  A
@@ -82,7 +82,7 @@ def coordinate_basis_to_reference(profile: str) -> list[list[float]]:
         # Carry unmodified source coordinates into that same reference frame:
         # PACKAGE_TO_REFERENCE_BASIS @ DISPLAY_CORRECTION.inverted().
         return [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]]
-    raise ValueError(f"Unsupported KDI coordinate profile: {profile!r}")
+    raise ValueError(strings.MESSAGE_UNSUPPORTED_KDI_COORDINATE_PROFILE.format(profile=(profile)))
 
 
 def coordinate_profile_axis_order(profile: str) -> str:
@@ -416,7 +416,7 @@ def rotation_parameter(config: dict[str, Any], q: list[float]) -> float:
         return math.acos(dot)
     if parameter == "RotateAngle":
         return 2.0 * math.atan2(math.sqrt(sum(value * value for value in q[1:])), abs(q[0]))
-    raise ValueError(f"Unsupported SourceRotate parameter: {parameter}")
+    raise ValueError(strings.MESSAGE_UNSUPPORTED_SOURCEROTATE_PARAMETER.format(parameter=(parameter)))
 
 
 def translation_parameter(config: dict[str, Any], value: list[float]) -> float:
@@ -431,7 +431,7 @@ def translation_parameter(config: dict[str, Any], value: list[float]) -> float:
         return converted[2]
     if parameter == "Distance":
         return math.sqrt(sum(component * component for component in converted))
-    raise ValueError(f"Unsupported SourceTranslate parameter: {parameter}")
+    raise ValueError(strings.MESSAGE_UNSUPPORTED_SOURCETRANSLATE_PARAMETER.format(parameter=(parameter)))
 
 
 def bezier(p0: float, p1: float, p2: float, p3: float, t: float) -> float:
@@ -553,7 +553,7 @@ def apply_effector(config: dict[str, Any], value: float) -> float:
     elif effector_type == "EffectorLinkWith":
         result = _link_with_value(body, value)
     else:
-        raise ValueError(f"Unsupported scalar effector: {effector_type}")
+        raise ValueError(strings.MESSAGE_UNSUPPORTED_SCALAR_EFFECTOR_C93541EA.format(effector_type=(effector_type)))
     return result * float(config.get("output_coefficient", 1.0))
 
 
@@ -591,10 +591,10 @@ def parse_expr_program(code: str) -> list[tuple[str, Any]]:
         elif mnemonic == "op":
             operator = parts[1]
             if operator not in EXPR_BINARY_OPS and operator not in ("abs", "iif"):
-                raise ValueError(f"Unsupported EffectorExpr operator {operator!r}")
+                raise ValueError(strings.MESSAGE_UNSUPPORTED_EFFECTOREXPR_OPERATOR.format(operator=(operator)))
             program.append(("op", operator))
         else:
-            raise ValueError(f"Unsupported EffectorExpr instruction {statement.strip()!r}")
+            raise ValueError(strings.MESSAGE_UNSUPPORTED_EFFECTOREXPR_INSTRUCTION.format(value=(statement.strip())))
     return program
 
 
@@ -636,7 +636,7 @@ def target_value(config: dict[str, Any], value: float) -> float:
     if config["target_type"] == "TargetTranslate":
         sign = -1.0 if config["target_parameter"] == "TranslateY" else 1.0
         return sign * float(config.get("target_axis_sign", 1.0)) * value * 0.01
-    raise ValueError(f"Unsupported target type: {config['target_type']}")
+    raise ValueError(strings.MESSAGE_UNSUPPORTED_TARGET_TYPE.format(value=(config['target_type'])))
 
 
 def matrix3_identity() -> list[list[float]]:
@@ -667,7 +667,7 @@ def inverse3(matrix: list[list[float]]) -> list[list[float]]:
     g, h, i = matrix[2]
     determinant = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g)
     if abs(determinant) < 1.0e-12:
-        raise ValueError("Singular parent matrix in KDI anchor")
+        raise ValueError(strings.MESSAGE_SINGULAR_PARENT_MATRIX_IN_KDI_ANCHOR)
     inverse_det = 1.0 / determinant
     return [
         [(e * i - f * h) * inverse_det, (c * h - b * i) * inverse_det, (b * f - c * e) * inverse_det],
@@ -936,7 +936,7 @@ def source_rotation_delta(config: dict[str, Any], values: tuple[float, ...] | li
                 for index in range(count)
             ]
         else:
-            raise ValueError(f"Source mode {mode} does not produce a quaternion")
+            raise ValueError(strings.MESSAGE_SOURCE_MODE_DOES_NOT_PRODUCE_A_QUATERNION.format(mode=(mode)))
 
         # NeutralRotate is authored in KDI's reference frame, whereas package
         # armatures may carry the extra display-bone roll. Convert each complete
@@ -961,7 +961,7 @@ def source_rotation_delta(config: dict[str, Any], values: tuple[float, ...] | li
             rest_relative = rest_relatives[index]
             deltas.append(matrix3_to_quaternion(multiply3(transpose3(rest_relative), current_relative)))
     else:
-        raise ValueError(f"Source mode {mode} does not produce a quaternion")
+        raise ValueError(strings.MESSAGE_SOURCE_MODE_DOES_NOT_PRODUCE_A_QUATERNION.format(mode=(mode)))
 
     blended = deltas[0] if count == 1 else weighted_quaternion_average(deltas, mix)
     return source_quaternion_in_reference_frame(config, weighted_quaternion(blended, magnitude))
@@ -1002,7 +1002,7 @@ def scalar_source_value(config: dict[str, Any], values: tuple[float, ...] | list
             config,
             source_vector_in_reference_frame(config, blended_source_vector(config, per_source)),
         )
-    raise ValueError(f"Unsupported source mode: {mode}")
+    raise ValueError(strings.MESSAGE_UNSUPPORTED_SOURCE_MODE.format(mode=(mode)))
 
 
 def kdi_rotation(config_id: int, component: int, *values: float) -> float:
@@ -1067,7 +1067,7 @@ def kdi_rotation(config_id: int, component: int, *values: float) -> float:
                     else multiply_quaternion(direct_quaternion, twist)
                 )
             else:
-                raise ValueError(f"Unsupported rotation target: {rotation_type}")
+                raise ValueError(strings.MESSAGE_UNSUPPORTED_ROTATION_TARGET.format(rotation_type=(rotation_type)))
         quaternion = reference_quaternion_in_target_frame(config, quaternion)
         base_space = config.get("base_space")
         if base_space:
@@ -1244,16 +1244,16 @@ def build_source_config(source_node: dict[str, Any], armature: Any) -> dict[str,
     source_bones = list(source_body.get("SourceBoneNameArray") or [])
     weights = [float(weight) for weight in (source_body.get("WeightArray") or [])]
     if not source_bones:
-        raise ValueError(f"Source node {source_node['operator_index']} names no source bone")
+        raise ValueError(strings.MESSAGE_SOURCE_NODE_NAMES_NO_SOURCE_BONE.format(value=(source_node['operator_index'])))
     if len(weights) != len(source_bones):
         # Weights are optional in principle; an equal mix is the only sane
         # reading when the arrays disagree, and it matches the all-ones
         # authoring style that half the corpus's multi-source nodes use.
         weights = [1.0] * len(source_bones)
     if source_body.get("MirrorParams", {}).get("EnableMirroring"):
-        raise ValueError(f"Scalar stage does not yet support mirrored source node {source_node['operator_index']}")
+        raise ValueError(strings.MESSAGE_SCALAR_STAGE_DOES_NOT_YET_SUPPORT_MIRRORED_SOURCE_NODE.format(value=(source_node['operator_index'])))
     if source_body.get("ReverseOrder"):
-        raise ValueError(f"Scalar stage does not yet support ReverseOrder source node {source_node['operator_index']}")
+        raise ValueError(strings.MESSAGE_SCALAR_STAGE_DOES_NOT_YET_SUPPORT_REVERSEORDER_SOURCE_NODE.format(value=(source_node['operator_index'])))
     base_info = compatible_base_space_info(source_body, source_bones[0], armature)
     base_type = str(base_info.get("BaseSpaceType", "PARENT")).rsplit("_", 1)[-1]
     source_type = source_node["operator_type"]
@@ -1268,7 +1268,7 @@ def build_source_config(source_node: dict[str, Any], armature: Any) -> dict[str,
         "source_operator_index": source_node["operator_index"],
     }
     if source_mode.startswith("NODE_") and not config["base_bone"]:
-        raise ValueError(f"Source node {source_node['operator_index']} has NODE base space without a base bone")
+        raise ValueError(strings.MESSAGE_SOURCE_NODE_HAS_NODE_BASE_SPACE_WITHOUT_A_BASE_BONE.format(value=(source_node['operator_index'])))
     if source_type == "SourceRotate" and len(source_bones) > 1:
         config["neutral_rotation"] = converted_quaternion(source_body, "NeutralRotate")
         config["rest_local_rotations"] = []
@@ -1301,7 +1301,7 @@ def build_config(link: dict[str, Any], node_by_index: dict[int, dict[str, Any]],
         "EffectorEZParamLinkLinear",
         "EffectorLinkWith",
     }:
-        raise ValueError(f"Unsupported scalar effector {effector_node['operator_type']}")
+        raise ValueError(strings.MESSAGE_UNSUPPORTED_SCALAR_EFFECTOR.format(value=(effector_node['operator_type'])))
     # ByCoef makes the effector's curve return a coefficient that scales its own
     # input (output = input * curve(input)) instead of an absolute output value.
     # Inferred from the corpus rather than from documentation, but the evidence
@@ -1319,7 +1319,7 @@ def build_config(link: dict[str, Any], node_by_index: dict[int, dict[str, Any]],
     # are still unknown and it keeps failing loudly rather than being guessed at.
     if target_node["operator_type"] == "TargetScale" and target_body.get("InputAsLogarithm"):
         raise ValueError(
-            f"TargetScale {target_node['operator_index']} uses unsupported InputAsLogarithm"
+            strings.MESSAGE_TARGETSCALE_USES_UNSUPPORTED_INPUTASLOGARITHM.format(value=(target_node['operator_index']))
         )
     config = build_source_config(source_node, armature)
     config.update({
@@ -1367,7 +1367,7 @@ def build_graph_config(
     body = target_node["body"]
     if target_node["operator_type"] == "TargetScale" and body.get("InputAsLogarithm"):
         raise ValueError(
-            f"TargetScale {target_node['operator_index']} uses unsupported InputAsLogarithm"
+            strings.MESSAGE_TARGETSCALE_USES_UNSUPPORTED_INPUTASLOGARITHM.format(value=(target_node['operator_index']))
         )
     effector_graph, root = build_effector_graph(
         int(edge["source"]["operator_index"]), edge["source"].get("parameter"),
@@ -1431,7 +1431,7 @@ def build_effector_graph(
     def resolve(operator_index: int, parameter: str | None, visiting: frozenset[int]) -> int:
         node = node_by_index.get(operator_index)
         if node is None:
-            raise ValueError(f"Effector graph references missing operator {operator_index}")
+            raise ValueError(strings.MESSAGE_EFFECTOR_GRAPH_REFERENCES_MISSING_OPERATOR.format(operator_index=(operator_index)))
         operator_type = node["operator_type"]
         # A Source node exposes several ports and the consuming wire chooses one,
         # so the same operator read as BendS and as BendT is two distinct leaves.
@@ -1441,7 +1441,7 @@ def build_effector_graph(
         if key in emitted:
             return emitted[key]
         if operator_index in visiting:
-            raise ValueError(f"Effector graph contains a cycle at operator {operator_index}")
+            raise ValueError(strings.MESSAGE_EFFECTOR_GRAPH_CONTAINS_A_CYCLE_AT_OPERATOR.format(operator_index=(operator_index)))
         visiting = visiting | {operator_index}
 
         if is_source:
@@ -1459,7 +1459,7 @@ def build_effector_graph(
             ]
             if len(inputs) != 1:
                 raise ValueError(
-                    f"Effector {operator_index} has {len(inputs)} inputs; expected exactly one"
+                    strings.MESSAGE_EFFECTOR_HAS_INPUTS_EXPECTED_EXACTLY_ONE.format(operator_index=(operator_index), count=(len(inputs)))
                 )
             edge = inputs[0]
             entry = {
@@ -1486,8 +1486,7 @@ def build_effector_graph(
                 slot = int(edge["target"].get("multi_index") or 0)
                 if not 0 <= slot < len(slots):
                     raise ValueError(
-                        f"EffectorExpr {operator_index} has an input for slot {slot} "
-                        f"but only {len(slots)} slot(s)"
+                        strings.MESSAGE_EFFECTOREXPR_HAS_AN_INPUT_FOR_SLOT_BUT_ONLY_SLOT_S.format(operator_index=(operator_index), slot=(slot), count=(len(slots)))
                     )
                 slots[slot] = [
                     resolve(int(edge["source"]["operator_index"]),
@@ -1497,7 +1496,7 @@ def build_effector_graph(
             missing = [index for index, slot in enumerate(slots) if slot is None]
             if missing:
                 raise ValueError(
-                    f"EffectorExpr {operator_index} has no wire for input slot(s) {missing}"
+                    strings.MESSAGE_EFFECTOREXPR_HAS_NO_WIRE_FOR_INPUT_SLOT_S.format(operator_index=(operator_index), missing=(missing))
                 )
             entry = {
                 "kind": "expr",
@@ -1505,7 +1504,7 @@ def build_effector_graph(
                 "inputs": [[slot[0], slot[1]] for slot in slots],
             }
         else:
-            raise ValueError(f"Unsupported effector {operator_type} feeding a driver")
+            raise ValueError(strings.MESSAGE_UNSUPPORTED_EFFECTOR_FEEDING_A_DRIVER.format(operator_type=(operator_type)))
 
         graph.append(entry)
         emitted[key] = len(graph) - 1
@@ -1636,12 +1635,11 @@ def build_rotation_base_space(
     base_name = base_info.get("BoneName")
     if not base_name or base_name == "None":
         raise ValueError(
-            f"Rotation target {node['operator_index']} has NODE base space without a base bone"
+            strings.MESSAGE_ROTATION_TARGET_HAS_NODE_BASE_SPACE_WITHOUT_A_BASE_BONE.format(value=(node['operator_index']))
         )
     if base_name not in armature.data.bones:
         raise ValueError(
-            f"Rotation target {node['operator_index']} names base bone "
-            f"'{base_name}', which is not in this armature"
+            strings.MESSAGE_ROTATION_TARGET_NAMES_BASE_BONE_WHICH_IS_NOT_IN_THIS_ARMATURE.format(value=(node['operator_index']), base_name=(base_name))
         )
     target_bone = armature.data.bones[target_name]
     target_rest = target_bone.matrix_local.to_3x3()
@@ -1680,11 +1678,11 @@ def build_rotation_config(
     if base_type == "NODE":
         base_space = build_rotation_base_space(node, base_info, target_name, armature)
     elif base_type != "PARENT":
-        raise ValueError(f"Rotation target {node['operator_index']} uses unsupported {base_type} base space")
+        raise ValueError(strings.MESSAGE_ROTATION_TARGET_USES_UNSUPPORTED_BASE_SPACE.format(value=(node['operator_index']), base_type=(base_type)))
     if body.get("MirrorParams", {}).get("EnableMirroring"):
-        raise ValueError(f"Rotation target {node['operator_index']} uses unsupported mirroring")
+        raise ValueError(strings.MESSAGE_ROTATION_TARGET_USES_UNSUPPORTED_MIRRORING.format(value=(node['operator_index'])))
     if body.get("AsQuatAngle"):
-        raise ValueError(f"Rotation target {node['operator_index']} uses unsupported AsQuatAngle")
+        raise ValueError(strings.MESSAGE_ROTATION_TARGET_USES_UNSUPPORTED_ASQUATANGLE.format(value=(node['operator_index'])))
 
     allowed_parameters = {
         "TargetBendSTRoll": {"BendS", "BendT", "Roll"},
@@ -1720,13 +1718,12 @@ def build_rotation_config(
     } - allowed_parameters - {None}
     if unsupported:
         raise ValueError(
-            f"Rotation target {node['operator_index']} has unsupported scalar "
-            f"input {sorted(unsupported)[0]}"
+            strings.MESSAGE_ROTATION_TARGET_HAS_UNSUPPORTED_SCALAR_INPUT.format(value=(node['operator_index']), value_2=(sorted(unsupported)[0]))
         )
     for edge in sorted(channel_edges, key=lambda item: item["target"]["parameter"]):
         parameter = edge["target"]["parameter"]
         if parameter in seen_parameters:
-            raise ValueError(f"Rotation target {node['operator_index']} has duplicate input {parameter}")
+            raise ValueError(strings.MESSAGE_ROTATION_TARGET_HAS_DUPLICATE_INPUT.format(value=(node['operator_index']), parameter=(parameter)))
         seen_parameters.add(parameter)
         link = simple_by_parameter.get(parameter)
         if link is not None:
@@ -1741,9 +1738,9 @@ def build_rotation_config(
         build_source_config(quaternion_source, armature) if quaternion_source else None
     )
     if rotation_type == "TargetRotate" and direct_source is None:
-        raise ValueError(f"TargetRotate {node['operator_index']} has no quaternion source")
+        raise ValueError(strings.MESSAGE_TARGETROTATE_HAS_NO_QUATERNION_SOURCE.format(value=(node['operator_index'])))
     if rotation_type == "TargetBendSTRoll" and direct_source is not None:
-        raise ValueError(f"TargetBendSTRoll {node['operator_index']} unexpectedly has a quaternion source")
+        raise ValueError(strings.MESSAGE_TARGETBENDSTROLL_UNEXPECTEDLY_HAS_A_QUATERNION_SOURCE.format(value=(node['operator_index'])))
 
     return {
         "id": config_id,
@@ -1771,8 +1768,7 @@ def build_anchor_config(node: dict[str, Any], armature: Any, config_id: int) -> 
     # the paired arrays' integrity; none in the 530-file corpus violates it.
     if not source_names or len(source_names) != len(weights):
         raise ValueError(
-            f"Constraint {node['operator_index']} on bone {target_name} has "
-            f"{len(source_names)} source bone(s) but {len(weights)} weight(s)"
+            strings.MESSAGE_CONSTRAINT_ON_BONE_HAS_SOURCE_BONE_S_BUT_WEIGHT_S.format(value=(node['operator_index']), target_name=(target_name), count=(len(source_names)), count_2=(len(weights)))
         )
     target_bone = armature.data.bones[target_name]
     target_rest = target_bone.matrix_local.copy()
@@ -1825,7 +1821,7 @@ def build_direction_config(node: dict[str, Any], armature: Any, config_id: int) 
     up_name = body.get("UpObjectBoneName")
     if not aim_name or not up_name:
         raise ValueError(
-            f"Direction target {node['operator_index']} on {target_name} needs aim and up bones"
+            strings.MESSAGE_DIRECTION_TARGET_ON_NEEDS_AIM_AND_UP_BONES.format(value=(node['operator_index']), target_name=(target_name))
         )
     target_bone = armature.data.bones[target_name]
     parent = target_bone.parent
@@ -1864,7 +1860,7 @@ def target_path_and_index(config: dict[str, Any]) -> tuple[str, int]:
     source_axis = parameter[-1]
     axis_order = config.get("target_axis_order", "XYZ")
     if sorted(axis_order) != ["X", "Y", "Z"]:
-        raise ValueError(f"Invalid target axis order: {axis_order!r}")
+        raise ValueError(strings.MESSAGE_INVALID_TARGET_AXIS_ORDER.format(axis_order=(axis_order)))
     target_axis = axis_order["XYZ".index(source_axis)]
     axis = {"X": 0, "Y": 1, "Z": 2}[target_axis]
     prop = "location" if config["target_type"] == "TargetTranslate" else "scale"
@@ -1912,8 +1908,7 @@ def check_expression_length(expression: str, description: str) -> None:
     """
     if len(expression) > EXPRESSION_LIMIT:
         raise ValueError(
-            f"The {description} needs a {len(expression)}-character driver "
-            f"expression; Blender's limit is {EXPRESSION_LIMIT}"
+            strings.MESSAGE_THE_NEEDS_A_CHARACTER_DRIVER_EXPRESSION_BLENDER_S_LIMIT_IS.format(description=(description), count=(len(expression)), EXPRESSION_LIMIT=(EXPRESSION_LIMIT))
         )
 
 
@@ -2001,7 +1996,7 @@ def source_data_paths(config: dict[str, Any]) -> list[str]:
             + [pose_matrix_component_path(base, row, 3) for row in range(3)]
             + [pose_matrix_component_path(base, row, column) for row in range(3) for column in range(3)]
         )
-    raise ValueError(f"Unsupported source mode {mode}")
+    raise ValueError(strings.MESSAGE_UNSUPPORTED_SOURCE_MODE_099BAC75.format(mode=(mode)))
 
 
 def add_rotation_variables(driver: Any, config: dict[str, Any], armature: Any) -> list[str]:
@@ -2280,7 +2275,7 @@ def build_scalar_drivers(
 ) -> dict[str, Any]:
     for axis_order in (translation_axis_order, scale_axis_order):
         if sorted(axis_order) != ["X", "Y", "Z"]:
-            raise ValueError(f"Invalid target axis order: {axis_order!r}")
+            raise ValueError(strings.MESSAGE_INVALID_TARGET_AXIS_ORDER.format(axis_order=(axis_order)))
     coordinate_basis_to_reference(coordinate_profile)
     graph = audit["graph"]
     node_by_index = {int(node["operator_index"]): node for node in graph["nodes"]}
@@ -2482,10 +2477,10 @@ def build_scalar_drivers(
     for config in direction_configs:
         desired_channels.extend(rotation_channels(config))
     if len(desired_channels) != len(set(desired_channels)):
-        raise ValueError("Generated scalar, rotation, direction, and anchor layers request the same target channel")
+        raise ValueError(strings.MESSAGE_GENERATED_SCALAR_ROTATION_DIRECTION_AND_ANCHOR_LAYERS_REQUEST)
     collisions = [channel for channel in desired_channels if channel in existing]
     if collisions:
-        raise ValueError(f"Existing drivers occupy {len(collisions)} requested KDI channels")
+        raise ValueError(strings.MESSAGE_EXISTING_DRIVERS_OCCUPY_REQUESTED_KDI_CHANNELS.format(count=(len(collisions))))
 
     compensated_children = apply_scale_compensation(armature, node_by_index)
     hidden_info = hide_noninteractive_bones(armature, node_by_index)
@@ -2570,7 +2565,7 @@ def build_scalar_drivers(
                 driver.expression = expression
                 if len(driver.expression) > 255:
                     raise ValueError(
-                        f"Anchor driver expression exceeds Blender's limit on operator {config['target_operator_index']}"
+                        strings.MESSAGE_ANCHOR_DRIVER_EXPRESSION_EXCEEDS_BLENDER_S_LIMIT_ON_OPERATOR.format(value=(config['target_operator_index']))
                     )
                 generated.append({
                     "data_path": data_path,
@@ -2674,22 +2669,22 @@ class KDI_OT_step2_scalar_drivers(SQEX_LoggedOperator, ImportHelper):
     """Audit a KineDriver JSON file and build its drivers on the active armature"""
 
     bl_idname = "import_scene.sqex_kinedriver_json"
-    bl_label = "Square Enix KineDriver JSON"
+    bl_label = strings.LABEL_SQUARE_ENIX_KINEDRIVER_JSON
     bl_options = {"REGISTER", "UNDO"}
     filename_ext = ".json"
     filter_glob: StringProperty(default="*.json", options={"HIDDEN"})
     replace_previous_generated: BoolProperty(
-        name="Replace previous generated KDI layer",
+        name=strings.LABEL_REPLACE_PREVIOUS_GENERATED_KDI_LAYER,
         default=True,
     )
     translation_axis_order: EnumProperty(
-        name="Translation axis mapping",
+        name=strings.LABEL_TRANSLATION_AXIS_MAPPING,
         description=strings.KDI_TRANSLATION_AXIS_ORDER,
         items=AXIS_ORDER_ITEMS,
         default="XZY",
     )
     scale_axis_order: EnumProperty(
-        name="Scale axis mapping",
+        name=strings.LABEL_SCALE_AXIS_MAPPING,
         description=strings.KDI_SCALE_AXIS_ORDER,
         items=AXIS_ORDER_ITEMS,
         default="XZY",
@@ -2699,7 +2694,7 @@ class KDI_OT_step2_scalar_drivers(SQEX_LoggedOperator, ImportHelper):
         options={"HIDDEN", "SKIP_SAVE"},
     )
     additive: BoolProperty(
-        name="Add to the existing KDI layer",
+        name=strings.LABEL_ADD_TO_THE_EXISTING_KDI_LAYER,
         description=(
             strings.KDI_ADDITIVE
         ),
@@ -2722,14 +2717,14 @@ class KDI_OT_step2_scalar_drivers(SQEX_LoggedOperator, ImportHelper):
         layout = self.layout
         layout.prop(self, "replace_previous_generated")
         layout.separator()
-        layout.label(text="Experimental target-axis mapping")
+        layout.label(text=strings.LABEL_EXPERIMENTAL_TARGET_AXIS_MAPPING)
         layout.prop(self, "translation_axis_order")
         layout.prop(self, "scale_axis_order")
 
     def execute(self, context: Any) -> set[str]:
         armature = context.active_object
         if not armature or armature.type != "ARMATURE":
-            report(self, {"ERROR"}, "Select the imported armature and make it active")
+            report(self, {"ERROR"}, strings.MESSAGE_SELECT_THE_IMPORTED_ARMATURE_AND_MAKE_IT_ACTIVE)
             return {"CANCELLED"}
         try:
             source_path = Path(self.filepath)
@@ -2754,12 +2749,12 @@ class KDI_OT_step2_scalar_drivers(SQEX_LoggedOperator, ImportHelper):
             armature[GRAPH_TEXTS_PROPERTY] = json.dumps(graph_texts)
             if not audit.get("ready_for_driver_generation"):
                 blocker_count = len(audit.get("blockers", []))
-                raise ValueError(f"KDI audit found {blocker_count} blocker(s); see Blender Text {text_name}")
+                raise ValueError(strings.MESSAGE_KDI_AUDIT_FOUND_BLOCKER_S_SEE_BLENDER_TEXT.format(blocker_count=(blocker_count), text_name=(text_name)))
             if GENERATED_PROPERTY in armature and not self.additive:
                 # Additive imports deliberately keep the existing layer; the
                 # merge in build_scalar_drivers is what stacks onto it.
                 if not self.replace_previous_generated:
-                    raise ValueError("A generated KDI layer already exists")
+                    raise ValueError(strings.MESSAGE_A_GENERATED_KDI_LAYER_ALREADY_EXISTS)
                 remove_generated(armature)
             result = build_scalar_drivers(
                 armature,
@@ -2771,35 +2766,27 @@ class KDI_OT_step2_scalar_drivers(SQEX_LoggedOperator, ImportHelper):
             )
             armature[SOURCE_PROPERTY] = str(source_path.resolve())
             success_message = (
-                f"Created {result['scalar_driver_count']} scalar, "
-                f"{result['rotation_driver_count']} rotation, "
-                f"{result['direction_driver_count']} direction, and "
-                f"{result['anchor_driver_count']} anchor drivers; "
-                f"disabled inherited scale on "
-                f"{result['scale_compensated_child_count']} children; hid "
-                f"{result['hidden_helper_bone_count']} helper/physics/leaf bones"
-                f"; translate {self.translation_axis_order}, scale {self.scale_axis_order}"
-                f"; frame {self.coordinate_profile}"
+                strings.MESSAGE_CREATED_SCALAR_ROTATION_DIRECTION_AND_ANCHOR_DRIVERS_DISABLED.format(value=(result['scalar_driver_count']), value_2=(result['rotation_driver_count']), value_3=(result['direction_driver_count']), value_4=(result['anchor_driver_count']), value_5=(result['scale_compensated_child_count']), value_6=(result['hidden_helper_bone_count']), translation_axis_order=(self.translation_axis_order), scale_axis_order=(self.scale_axis_order), coordinate_profile=(self.coordinate_profile))
                 + (
-                    f"; skipped {result['sourceless_anchor_count']} source-less constraint(s)"
+                    strings.MESSAGE_SKIPPED_SOURCE_LESS_CONSTRAINT_S.format(value=(result['sourceless_anchor_count']))
                     if result["sourceless_anchor_count"] else ""
                 )
                 + (
-                    f"; skipped {result['undrivable_rotation_count']} sourceless TargetRotate(s)"
+                    strings.MESSAGE_SKIPPED_SOURCELESS_TARGETROTATE_S.format(value=(result['undrivable_rotation_count']))
                     if result["undrivable_rotation_count"] else ""
                 )
                 + (
-                    f"; skipped {result['skipped_conflict_count']} already-driven channel(s)"
+                    strings.MESSAGE_SKIPPED_ALREADY_DRIVEN_CHANNEL_S.format(value=(result['skipped_conflict_count']))
                     if result["skipped_conflict_count"] else ""
                 )
-                + f"; audit: {text_name}"
+                + strings.MESSAGE_AUDIT.format(text_name=(text_name))
             )
             self._save_last_import_settings(context)
             report(self, {"INFO"}, success_message)
             return {"FINISHED"}
         except Exception as exc:
             traceback.print_exc()
-            report(self, {"ERROR"}, f"KDI generation failed: {exc}")
+            report(self, {"ERROR"}, strings.MESSAGE_KDI_GENERATION_FAILED.format(exc=(exc)))
             return {"CANCELLED"}
 
 
@@ -2807,22 +2794,22 @@ class KDI_OT_remove_scalar_drivers(SQEX_LoggedOperator):
     """Remove generated KDI drivers and restore inherited-scale settings"""
 
     bl_idname = "kdi.remove_scalar_drivers"
-    bl_label = "KDI: Remove Generated Driver Layer"
+    bl_label = strings.LABEL_KDI_REMOVE_GENERATED_DRIVER_LAYER
     bl_options = {"REGISTER", "UNDO"}
 
     def execute(self, context: Any) -> set[str]:
         armature = context.active_object
         if not armature or armature.type != "ARMATURE":
-            report(self, {"ERROR"}, "Select the generated armature and make it active")
+            report(self, {"ERROR"}, strings.MESSAGE_SELECT_THE_GENERATED_ARMATURE_AND_MAKE_IT_ACTIVE)
             return {"CANCELLED"}
         try:
             removed, restored = remove_generated(armature)
             bpy.context.view_layer.update()
-            report(self, {"INFO"}, f"Removed {removed} drivers and restored {restored} scale-inheritance settings")
+            report(self, {"INFO"}, strings.MESSAGE_REMOVED_DRIVERS_AND_RESTORED_SCALE_INHERITANCE_SETTINGS.format(removed=(removed), restored=(restored)))
             return {"FINISHED"}
         except Exception as exc:
             traceback.print_exc()
-            report(self, {"ERROR"}, f"KDI cleanup failed: {exc}")
+            report(self, {"ERROR"}, strings.MESSAGE_KDI_CLEANUP_FAILED.format(exc=(exc)))
             return {"CANCELLED"}
 
 
@@ -2909,7 +2896,7 @@ def register() -> None:
         bpy.types.Scene,
         KDI_DRIVERS_ENABLED_PROPERTY,
         bpy.props.BoolProperty(
-            name="KDI Drivers",
+            name=strings.LABEL_KDI_DRIVERS,
             description=(
                 strings.KDI_DRIVERS_ENABLED
             ),

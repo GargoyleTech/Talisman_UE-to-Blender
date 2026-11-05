@@ -2,6 +2,8 @@
 
 """Build Blender cutscenes from normalized Unreal sequence data."""
 
+from ...language import strings
+
 import bpy
 import json
 import math
@@ -1207,9 +1209,26 @@ def _configure_animated_light(light_obj, data, component_tracks, timing,
                           animated_soft_radius=('SoftSourceRadius', 0) in channels)
     lights.apply_source_texture(light_obj, image_loader)
     lights.apply_component_visibility(light_obj, initial)
+    color_tracks = any(name == 'LightColor' and frames for (name, _), frames in channels.items())
+    if color_tracks:
+        # Animate UE's independent linear RGB curves first. A color-space
+        # transform mixes channels, so converting each curve separately loses
+        # interpolation and breaks channels with different key times.
+        from ...core.blender.colors import ue_linear_to_working
+        from .light_rig import driver
+        source = lights.photometry.light_color(initial)
+        names = ('ue_source_color_r', 'ue_source_color_g', 'ue_source_color_b')
+        for prop, value in zip(names, source):
+            light_obj[prop] = value
+        columns = [ue_linear_to_working(tuple(float(i == j) for i in range(3))) for j in range(3)]
+        variables = {name: (light_obj, f'["{prop}"]') for name, prop in zip(('r', 'g', 'b'), names)}
+        for axis in range(3):
+            expression = '+'.join(f'({columns[j][axis]:.17g})*{name}' for j, name in enumerate(('r', 'g', 'b')))
+            driver(light_obj.data, 'color', expression, variables, axis)
     actions = {}
     for (name, axis), frames in channels.items():
-        resolved = lights.animation_property(light_obj, name)
+        resolved = ((light_obj, f'["{names[axis]}"]', 1) if name == 'LightColor' and color_tracks
+                    else lights.animation_property(light_obj, name))
         if not frames or resolved is None:
             continue
         owner, path, factor = resolved
@@ -1219,8 +1238,9 @@ def _configure_animated_light(light_obj, data, component_tracks, timing,
         keys = [{**frames[frame], 'value': frames[frame]['value'] * factor,
                  'arrive': frames[frame]['arrive'] * factor,
                  'leave': frames[frame]['leave'] * factor} for frame in sorted(frames)]
-        _write_keys(strip, slot, path, axis, keys)
-        _apply_interp(strip, slot, path, axis, keys)
+        key_axis = 0 if name == 'LightColor' and color_tracks else axis
+        _write_keys(strip, slot, path, key_axis, keys)
+        _apply_interp(strip, slot, path, key_axis, keys)
 
 
 def _import_lights(data: list, t: Timing, scene, scene_name: str, image_loader=None) -> None:
@@ -1435,7 +1455,7 @@ def import_ue_cutscene_data(
     timing_src = cam_data or char_data or light_data
     if timing_src is None:
         raise RuntimeError(
-            f"[UE Import] No _Camera / _Character / _Light JSON found at:\n  {file_prefix}"
+            strings.MESSAGE_UE_IMPORT_NO_CAMERA_CHARACTER_LIGHT_JSON_FOUND_AT.format(file_prefix=(file_prefix))
         )
 
     target_frame_rate = _scene_fps(scene)

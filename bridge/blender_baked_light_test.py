@@ -143,9 +143,25 @@ near(area.data.size_y, 4)
 print('BAKED_LIGHT_EDITABLE_OK', flush=True)
 
 from addon.ui.light_attenuation import OBJECT_OT_sqex_refresh_light_source
+from addon.formats.ue_map import light_nodes
+# Refresh upgrades saved shared groups in place without breaking their users.
+attenuation = L.get_ue_light_attenuation_group()
+radial = bpy.data.node_groups['UE4 Radial Falloff']
+socket_ids = [(item.name, item.identifier) for item in radial.interface.items_tree
+              if item.item_type == 'SOCKET']
+attenuation['ue_light_schema'] = radial['ue_light_schema'] = 'previous-schema'
+radial.nodes.clear()
+group_users = [node for data in bpy.data.lights if data.node_tree
+               for node in data.node_tree.nodes if node.type == 'GROUP' and node.node_tree == attenuation]
+assert group_users
 point[L.UE_INTENSITY_PROP] *= 2
 assert OBJECT_OT_sqex_refresh_light_source.execute(None, SimpleNamespace(object=point)) == {'FINISHED'}
 bpy.context.view_layer.update()
+assert attenuation['ue_light_schema'] == radial['ue_light_schema'] == light_nodes.SCHEMA
+assert radial.nodes
+assert socket_ids == [(item.name, item.identifier) for item in radial.interface.items_tree
+                      if item.item_type == 'SOCKET']
+assert all(node.node_tree == attenuation and node.outputs['Strength'].links for node in group_users)
 assert point[R.BAKED_PROP]
 near(point.data.energy, 4 if native_exposure else 8)
 for helper in R._rig_objects(point)[1:]:

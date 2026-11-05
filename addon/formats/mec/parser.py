@@ -91,6 +91,8 @@ an ordinary face list) and any submesh a LOD_mode/LOD_bias setting caused this
 importer to skip reading entirely.
 """
 
+from ...language import strings
+
 import struct
 from collections import defaultdict
 
@@ -441,8 +443,7 @@ def seek_group_array(reader: BinReader, comp_offset: int) -> tuple[int, int]:
         return 0, empty_pos - comp_offset
 
     raise ValueError(
-        f"no group array within {GROUP_ARRAY_SEARCH_BYTES} bytes of the "
-        f"component at {comp_offset}"
+        strings.MESSAGE_NO_GROUP_ARRAY_WITHIN_BYTES_OF_THE_COMPONENT_AT.format(GROUP_ARRAY_SEARCH_BYTES=(GROUP_ARRAY_SEARCH_BYTES), comp_offset=(comp_offset))
     )
 
 

@@ -13,6 +13,7 @@ from typing import Any, Callable
 import bpy
 
 from ...core.blender.import_cache import live_datablock
+from ...core.blender.colors import ue_linear_to_working
 
 from ...core.blender.material_nodes import (
     image_node as _image_node, image_normal_map as _normal_map, make_bsdf,
@@ -234,7 +235,7 @@ def build_material(
 
     emissive = _image_node(nodes, image_loader, textures.get("textureemissive"),
                            label="TextureEmissive", location=(-900, -760), colour_space="sRGB")
-    emissive_colour = vectors.get("emissivecolor", (1.0, 1.0, 1.0, 1.0))
+    emissive_colour = ue_linear_to_working(vectors.get("emissivecolor", (1.0, 1.0, 1.0, 1.0)))
     colour = nodes.new("ShaderNodeRGB")
     colour.label = "EmissiveColor"
     colour.location = (-550, -700)

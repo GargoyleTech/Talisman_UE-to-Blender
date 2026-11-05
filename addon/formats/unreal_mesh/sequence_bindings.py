@@ -1,5 +1,7 @@
 """Resolve Sequencer bindings and instantiate serialized actor/component templates."""
 
+from ...language import strings
+
 from dataclasses import dataclass, field
 import math
 
@@ -142,7 +144,7 @@ class Resolver:
         else:
             data = None
             if any(token in kind for token in ("Niagara", "Particle", "Audio", "Decal", "SceneCapture", "DirectionalLight", "RectLight")):
-                self.graph.warn(f"Unsupported visual/audio component kept as a transform placeholder: {kind} / {actor_name}.{name}")
+                self.graph.warn(strings.MESSAGE_UNSUPPORTED_VISUAL_AUDIO_COMPONENT_KEPT_AS_A_TRANSFORM_PLACEHO.format(kind=(kind), actor_name=(actor_name), name=(name)))
         if data is not None:
             visual = bpy.data.objects.new(anchor.name + ".Visual", data)
             self.collection.objects.link(visual)
@@ -163,7 +165,7 @@ class Resolver:
     def create_actor(self, path, object_path, name, spawn_transform=None):
         payload = self.template(path, object_path)
         for warning in payload.get("warnings") or []:
-            self.graph.warn(f"{name}: {warning}")
+            self.graph.warn(strings.MESSAGE_TEXT_7D35CBF2.format(name=(name), warning=(warning)))
         root = self._empty(name)
         root["ue_actor_path"] = payload["actor"]["ObjectPath"]
         root["ue_source_id"] = self.mounted.cache_namespace
@@ -183,7 +185,7 @@ class Resolver:
             try:
                 obj = self._component(record, name)
             except Exception as exc:
-                self.graph.warn(f"Component unavailable ({name}.{alias}): {exc}")
+                self.graph.warn(strings.MESSAGE_COMPONENT_UNAVAILABLE.format(name=(name), alias=(alias), exc=(exc)))
                 obj = self._empty(name + "." + alias)
             obj.parent = root
             obj.matrix_local = transform(record.get("Properties") or {}, self.factor)
@@ -218,7 +220,7 @@ class Resolver:
             if any(abs(initial[row][column] - float(row == column)) > 1e-6 for row in range(4) for column in range(4)):
                 root.matrix_local = initial
         if not created:
-            self.graph.warn(f"No serialized scene components for {name}; created a transform placeholder.")
+            self.graph.warn(strings.MESSAGE_NO_SERIALIZED_SCENE_COMPONENTS_FOR_CREATED_A_TRANSFORM_PLACEHO.format(name=(name)))
         from .visibility import apply_default_visibility
         apply_default_visibility(root, getattr(self.mounted, "hidden_object_patterns", ()), name, path, object_path)
         return actor
@@ -228,7 +230,7 @@ class Resolver:
         if key in self.resolved:
             return self.resolved[key]
         if key in self.resolving:
-            self.graph.warn(f"Cyclic object binding: {key}")
+            self.graph.warn(strings.MESSAGE_CYCLIC_OBJECT_BINDING.format(key=(key)))
             return None
         self.resolving.add(key)
         binding = instance.sequence.bindings.get(guid(binding_id)) or {}
@@ -238,7 +240,7 @@ class Resolver:
             if override:
                 obj = override if isinstance(override, bpy.types.Object) else self.context.scene.objects.get(override)
                 if obj is None:
-                    raise ValueError(f"Override object does not exist: {override}")
+                    raise ValueError(strings.MESSAGE_OVERRIDE_OBJECT_DOES_NOT_EXIST.format(override=(override)))
                 actor = Actor(obj)
             elif binding.get("spawned"):
                 reference = binding.get("ObjectTemplate") or {}
@@ -279,12 +281,12 @@ class Resolver:
                         actor = Actor(obj, parent.components, parent.created)
                 if actor is None:
                     self.unresolved.append({"key": key, "sequence": instance.sequence.path, "guid": binding_id, "name": name})
-                    self.graph.warn(f"Unresolved binding: {instance.sequence.path} / {name} ({binding_id})")
+                    self.graph.warn(strings.MESSAGE_UNRESOLVED_BINDING.format(path=(instance.sequence.path), name=(name), binding_id=(binding_id)))
             self.resolved[key] = actor
             return actor
         except Exception as exc:
             self.unresolved.append({"key": key, "sequence": instance.sequence.path, "guid": binding_id, "name": name, "error": str(exc)})
-            self.graph.warn(f"Binding unavailable ({name}): {exc}")
+            self.graph.warn(strings.MESSAGE_BINDING_UNAVAILABLE.format(name=(name), exc=(exc)))
             self.resolved[key] = None
             return None
         finally:

@@ -15,7 +15,7 @@ def _armature(context):
 
 class OBJECT_OT_generate_mouth_controls(SQEX_LoggedOperator):
     bl_idname = "object.sqex_generate_mouth_controls"
-    bl_label = "Generate Mouth Controls (experimental)"
+    bl_label = strings.LABEL_GENERATE_MOUTH_CONTROLS_EXPERIMENTAL
     bl_description = strings.SCENE_TOOLS_GENERATE_MOUTH_CONTROLS_DESCRIPTION
     bl_options = {"REGISTER", "UNDO"}
 
@@ -29,13 +29,13 @@ class OBJECT_OT_generate_mouth_controls(SQEX_LoggedOperator):
         except Exception as exc:
             report(self, {"ERROR"}, str(exc))
             return {"CANCELLED"}
-        report(self, {"INFO"}, f"Mouth controls ready: jaw drives {count} bones; settings are on the control bones")
+        report(self, {"INFO"}, strings.MESSAGE_MOUTH_CONTROLS_READY_JAW_DRIVES_BONES_SETTINGS_ARE_ON_THE_CONT.format(count=(count)))
         return {"FINISHED"}
 
 
 class OBJECT_OT_remove_mouth_controls(SQEX_LoggedOperator):
     bl_idname = "object.sqex_remove_mouth_controls"
-    bl_label = "Remove Generated Mouth Controls"
+    bl_label = strings.LABEL_REMOVE_GENERATED_MOUTH_CONTROLS
     bl_options = {"REGISTER", "UNDO"}
 
     @classmethod
@@ -50,7 +50,7 @@ class OBJECT_OT_remove_mouth_controls(SQEX_LoggedOperator):
         except Exception as exc:
             report(self, {"ERROR"}, str(exc))
             return {"CANCELLED"}
-        report(self, {"INFO"}, "Removed generated mouth controls")
+        report(self, {"INFO"}, strings.MESSAGE_REMOVED_GENERATED_MOUTH_CONTROLS)
         return {"FINISHED"}
 
 

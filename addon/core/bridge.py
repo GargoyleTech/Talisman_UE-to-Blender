@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from ..language import strings
+
 import os
 from pathlib import Path
 
@@ -21,7 +23,7 @@ def gargoyle_executable_path(addon_root: Path) -> Path:
         if candidate.is_file():
             return candidate
     raise FileNotFoundError(
-        "Talisman Game Asset Bridge is missing. Reinstall the complete add-on package."
+        strings.MESSAGE_TALISMAN_GAME_ASSET_BRIDGE_IS_MISSING_REINSTALL_THE_COMPLETE_A
     )
 
 

@@ -79,22 +79,22 @@ def make_definition(
         virtual_kdis=[],
         virtual_animations=[],
         browser=package_browser.make_state(
-            f"{game_name} StaticMesh assets",
+            strings.LABEL_STATICMESH_ASSETS.format(game_name=(game_name)),
             initial_directory=initial_directory,
             file_icon="MESH_DATA",
         ),
         skeletal_browser=package_browser.make_state(
-            f"{game_name} SkeletalMesh assets",
+            strings.LABEL_SKELETALMESH_ASSETS.format(game_name=(game_name)),
             initial_directory=initial_directory,
             file_icon="ARMATURE_DATA",
         ),
         kdi_browser=package_browser.make_state(
-            f"{game_name} KineDriver assets",
+            strings.LABEL_KINEDRIVER_ASSETS.format(game_name=(game_name)),
             initial_directory=initial_directory,
             file_icon="CONSTRAINT_BONE",
         ),
         animation_browser=package_browser.make_state(
-            f"{game_name} AnimSequence assets",
+            strings.LABEL_ANIMSEQUENCE_ASSETS.format(game_name=(game_name)),
             initial_directory=initial_directory,
             file_icon="ACTION",
         ),
@@ -106,22 +106,22 @@ def _configured_paths(context, definition):
         return definition.configured_paths(context)
     addon = context.preferences.addons.get(addon_package_name(__package__))
     if addon is None:
-        raise RuntimeError("The add-on preferences are unavailable.")
+        raise RuntimeError(strings.MESSAGE_THE_ADD_ON_PREFERENCES_ARE_UNAVAILABLE)
     paths = definition.profile.paths_from_preferences(
         addon.preferences, bpy.path.abspath
     )
     if not paths.install_root or not os.path.isdir(paths.install_root):
-        raise FileNotFoundError(f"Set a valid {definition.game_name} install folder.")
+        raise FileNotFoundError(strings.MESSAGE_SET_A_VALID_INSTALL_FOLDER.format(game_name=(definition.game_name)))
     if definition.profile.aes_key_property and not paths.aes_key:
         raise ValueError(
-            f"Set the {definition.game_name} AES key in the add-on preferences."
+            strings.MESSAGE_SET_THE_AES_KEY_IN_THE_ADD_ON_PREFERENCES.format(game_name=(definition.game_name))
         )
     if definition.profile.requires_usmap and (
         not paths.usmap_path or not os.path.isfile(paths.usmap_path)
     ):
-        raise FileNotFoundError(f"Set a valid {definition.game_name} mapping file.")
+        raise FileNotFoundError(strings.MESSAGE_SET_A_VALID_MAPPING_FILE.format(game_name=(definition.game_name)))
     if paths.oodle_dll and not os.path.isfile(paths.oodle_dll):
-        raise FileNotFoundError("The configured shared Oodle DLL does not exist.")
+        raise FileNotFoundError(strings.MESSAGE_THE_CONFIGURED_SHARED_OODLE_DLL_DOES_NOT_EXIST)
     return paths
 
 
@@ -180,7 +180,7 @@ def build_package_armature(
     bones = _bones_from_gargoyle(skeleton)
     if not bones:
         raise ValueError(
-            f"'{virtual_path}' has no usable linked or inline Skeleton data."
+            strings.MESSAGE_HAS_NO_USABLE_LINKED_OR_INLINE_SKELETON_DATA.format(virtual_path=(virtual_path))
         )
     supported = definition.supported_skeletal_options
     sockets = operator.attachment_sockets
@@ -236,7 +236,7 @@ def make_static_mesh_importer(
             )
             if not virtual_paths:
                 raise ValueError(
-                    "Select at least one StaticMesh in the package browser."
+                    strings.MESSAGE_SELECT_AT_LEAST_ONE_STATICMESH_IN_THE_PACKAGE_BROWSER
                 )
             vertex_count = triangle_count = material_count = 0
             with shared_packages.PackageAssetSession(
@@ -267,15 +267,13 @@ def make_static_mesh_importer(
             report(
                 self,
                 {"ERROR"},
-                f"{definition.game_name} StaticMesh import failed: {exc}",
+                strings.MESSAGE_STATICMESH_IMPORT_FAILED.format(game_name=(definition.game_name), exc=(exc)),
             )
             return {"CANCELLED"}
         report(
             self,
             {"INFO"},
-            f"Imported {len(virtual_paths):,} {definition.game_name} StaticMesh asset(s): "
-            f"{vertex_count:,} vertices, {triangle_count:,} triangles, "
-            f"{material_count:,} material slots",
+            strings.MESSAGE_IMPORTED_STATICMESH_ASSET_S_VERTICES_TRIANGLES_MATERIAL_SLOTS.format(count=(len(virtual_paths)), game_name=(definition.game_name), vertex_count=(vertex_count), triangle_count=(triangle_count), material_count=(material_count)),
         )
         return {"FINISHED"}
 
@@ -287,7 +285,7 @@ def make_static_mesh_importer(
             definition_game_name=definition.game_name),
         source=PackageMeshSource(
             definition.game_name, browser_state, execute,
-            material_summary="Imports mesh geometry, UVs, tangents, and material slots."),
+            material_summary=strings.MESSAGE_IMPORTS_MESH_GEOMETRY_UVS_TANGENTS_AND_MATERIAL_SLOTS),
     )
 
 
@@ -312,7 +310,7 @@ def make_skeletal_mesh_importer(*, class_name, module_name, bl_idname, definitio
             report(
                 self,
                 {"ERROR"},
-                "Select the matching armature, or enable Build Skeleton from Package.",
+                strings.MESSAGE_SELECT_THE_MATCHING_ARMATURE_OR_ENABLE_BUILD_SKELETON_FROM_PAC,
             )
             return {"CANCELLED"}
         try:
@@ -325,7 +323,7 @@ def make_skeletal_mesh_importer(*, class_name, module_name, bl_idname, definitio
             )
             if not virtual_paths:
                 raise ValueError(
-                    "Select at least one SkeletalMesh in the package browser."
+                    strings.MESSAGE_SELECT_AT_LEAST_ONE_SKELETALMESH_IN_THE_PACKAGE_BROWSER
                 )
             vertices = triangles = weighted = influences = materials = bound = kdi = 0
             with ExitStack() as stack:
@@ -396,16 +394,14 @@ def make_skeletal_mesh_importer(*, class_name, module_name, bl_idname, definitio
             report(
                 self,
                 {"ERROR"},
-                f"{definition.game_name} SkeletalMesh import failed: {exc}",
+                strings.MESSAGE_SKELETALMESH_IMPORT_FAILED.format(game_name=(definition.game_name), exc=(exc)),
             )
             return {"CANCELLED"}
         note = f", {kdi:,} KineDriver rig(s)" if "import_kdi" in definition.supported_skeletal_options and self.import_kdi else ""
         report(
             self,
             {"INFO"},
-            f"Imported {len(virtual_paths):,} {definition.game_name} SkeletalMesh asset(s): "
-            f"{vertices:,} vertices, {triangles:,} triangles, {weighted:,} weighted vertices, "
-            f"{influences:,} influences, {materials:,} material slots, {bound:,} bound{note}",
+            strings.MESSAGE_IMPORTED_SKELETALMESH_ASSET_S_VERTICES_TRIANGLES_WEIGHTED_VERT.format(count=(len(virtual_paths)), game_name=(definition.game_name), vertices=(vertices), triangles=(triangles), weighted=(weighted), influences=(influences), materials=(materials), bound=(bound), note=(note)),
         )
         return {"FINISHED"}
 
@@ -416,5 +412,5 @@ def make_skeletal_mesh_importer(*, class_name, module_name, bl_idname, definitio
         source=PackageMeshSource(
             definition.game_name, browser_state, execute,
             game_options=definition.supported_skeletal_options,
-            material_summary="Creates an armature from the linked Skeleton and imports skin weights."),
+            material_summary=strings.MESSAGE_CREATES_AN_ARMATURE_FROM_THE_LINKED_SKELETON_AND_IMPORTS_SKIN),
     )

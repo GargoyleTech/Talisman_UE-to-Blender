@@ -2,6 +2,7 @@
 
 import bpy
 
+from ...core.blender.colors import ue_srgb_to_working
 from .lights import apply_component_visibility, float_or_default
 
 
@@ -38,6 +39,7 @@ def create_text_object(name, props, collection, location_scale=0.01):
     collection.objects.link(obj)
     color = props.get("TextRenderColor") or {}
     rgba = tuple(max(0.0, min(1.0, float_or_default(color.get(key), 255.0) / 255.0)) for key in "RGBA")
+    rgba = ue_srgb_to_working(rgba)
     material_name = "UE Text " + " ".join(f"{value:.4f}" for value in rgba)
     material = bpy.data.materials.get(material_name)
     if material is None:

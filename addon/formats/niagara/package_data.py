@@ -1,5 +1,7 @@
 """Normalize partial Niagara exports without inventing simulation behavior."""
 
+from ...language import strings
+
 from dataclasses import asdict, dataclass
 
 
@@ -110,7 +112,7 @@ def decode_package(report, asset_path):
     used; unresolved dynamic bindings fall back to the mesh's own material slot.
     """
     if not isinstance(report, dict) or not isinstance(report.get("exports"), list):
-        raise ValueError("The bridge returned no Niagara package exports.")
+        raise ValueError(strings.MESSAGE_THE_BRIDGE_RETURNED_NO_NIAGARA_PACKAGE_EXPORTS)
     systems, emitters, scripts, renderers, warnings = [], [], [], [], []
     resources = {}
     for export in report["exports"]:
@@ -142,13 +144,13 @@ def decode_package(report, asset_path):
             meshes = []
             if kind == "NiagaraMeshRendererProperties":
                 if enabled is None:
-                    warnings.append(f"{source.name}: material override mode is unreadable; mesh materials are used.")
+                    warnings.append(strings.MESSAGE_MATERIAL_OVERRIDE_MODE_IS_UNREADABLE_MESH_MATERIALS_ARE_USED.format(name=(source.name)))
                 if enabled and "OverrideMaterials" not in props:
-                    warnings.append(f"{source.name}: material overrides are unreadable; mesh materials are used.")
+                    warnings.append(strings.MESSAGE_MATERIAL_OVERRIDES_ARE_UNREADABLE_MESH_MATERIALS_ARE_USED.format(name=(source.name)))
                 for index, value in enumerate(_array(props.get("Meshes"))):
                     mesh = object_path(_struct(value).get("Mesh"))
                     if mesh is None:
-                        warnings.append(f"{source.name}: mesh entry {index} has no readable mesh reference.")
+                        warnings.append(strings.MESSAGE_MESH_ENTRY_HAS_NO_READABLE_MESH_REFERENCE.format(name=(source.name), index=(index)))
                         continue
                     meshes.append(MeshEntry(index, mesh))
                     overrides = list(materials if enabled else ())
@@ -161,10 +163,10 @@ def decode_package(report, asset_path):
                         resources[key] = [mesh, tuple(overrides), []]
                     resources[key][2].append(ResourceReference(source.path, source.index, owner, index))
                 if not meshes:
-                    warnings.append(f"{source.name}: no readable mesh entries.")
+                    warnings.append(strings.MESSAGE_NO_READABLE_MESH_ENTRIES.format(name=(source.name)))
             renderers.append(Renderer(source, owner, tuple(meshes), enabled, materials))
     if not systems:
-        raise ValueError("The selected package contains no NiagaraSystem export.")
+        raise ValueError(strings.MESSAGE_THE_SELECTED_PACKAGE_CONTAINS_NO_NIAGARASYSTEM_EXPORT)
     return NiagaraPackage(
         asset_path, tuple(systems), tuple(emitters), tuple(scripts), tuple(renderers),
         tuple(MeshResource(mesh, materials, tuple(refs)) for mesh, materials, refs in resources.values()),

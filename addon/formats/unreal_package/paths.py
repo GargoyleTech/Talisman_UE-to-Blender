@@ -1,5 +1,7 @@
 """Unreal object references to mounted package paths."""
 
+from ...language import strings
+
 
 def _texture_package_path(
     game_path: str,
@@ -20,7 +22,7 @@ def _texture_package_path(
     elif package_path.casefold().startswith("/engine/"):
         virtual_path = "Engine/Content/" + package_path[8:]
     else:
-        raise ValueError(f"Unsupported Unreal texture path: {game_path}")
+        raise ValueError(strings.MESSAGE_UNSUPPORTED_UNREAL_TEXTURE_PATH.format(game_path=(game_path)))
     stem = virtual_path.rsplit("/", 1)[-1]
     return virtual_path + ".uasset", stem
 

@@ -69,14 +69,36 @@ def main():
             bpy.context.view_layer.update()
             placed = {obj.get("ue_component_path"): obj for obj in set(bpy.data.objects) - before
                       if obj.get("ue_component_path")}
+            grouped_segments = {}
+            for obj in set(bpy.data.objects) - before:
+                if not obj.get("ue_spline_grouped"):
+                    continue
+                for segment in json.loads(obj.data["ue_spline_segments"]):
+                    identity = segment["Outer"]["ObjectPath"] + "." + segment["Name"]
+                    placed[identity] = obj
+                    grouped_segments[identity] = segment
             key_paths = {key: identity for identity, entry in exported.items()
                          for key in map_import._entry_component_reference_keys(entry)}
+
+            def export_world(identity):
+                props = exported[identity]["Properties"]
+                local = Matrix.LocRotScale(
+                    map_import.location_from_relative(props.get("RelativeLocation", {})),
+                    map_import.rotation_from_relative(props.get("RelativeRotation", {})).to_quaternion(),
+                    map_import.scale_from_entry(props),
+                )
+                parent_path = next((key_paths[key] for key in map_import._object_reference_lookup_keys(
+                    props.get("AttachParent")) if key in key_paths), None)
+                return export_world(parent_path) @ local if parent_path else local
+
             map_report = {"path": path, "curves": 0, "controlPoints": 0}
             for identity, raw_entry in expected.items():
                 obj = placed.get(identity)
                 assert obj is not None and obj.type == "CURVE", identity
                 entry = exported[identity]
                 props = entry["Properties"]
+                segment = grouped_segments.get(identity)
+                component_to_curve = Matrix(segment["ComponentToCurve"]) if segment else Matrix.Identity(4)
                 if raw_entry["Type"] == "PathComponent":
                     assert entry["Type"] == "SplineComponent" and entry["SourceType"] == "PathComponent"
                     assert obj.get("source_type") == "PathComponent"
@@ -88,15 +110,17 @@ def main():
                     parent_path = next((key_paths[key] for key in map_import._object_reference_lookup_keys(
                         props["AttachParent"]) if key in key_paths), None)
                     assert parent_path is not None, (identity, props["AttachParent"])
-                    assert obj.parent == placed.get(parent_path), (identity, parent_path, obj.parent)
+                    if segment is None:
+                        assert obj.parent == placed.get(parent_path), (identity, parent_path, obj.parent)
                 assert all(math.isfinite(value) for row in obj.matrix_world for value in row), identity
                 local = Matrix.LocRotScale(
                     map_import.location_from_relative(props.get("RelativeLocation", {})),
                     map_import.rotation_from_relative(props.get("RelativeRotation", {})).to_quaternion(),
                     map_import.scale_from_entry(props),
                 )
-                expected_world = obj.parent.matrix_world @ local if obj.parent else local
-                assert max(abs(a - b) for actual, expected_row in zip(obj.matrix_world, expected_world)
+                expected_world = export_world(identity) if segment else obj.parent.matrix_world @ local if obj.parent else local
+                actual_world = obj.matrix_world @ component_to_curve
+                assert max(abs(a - b) for actual, expected_row in zip(actual_world, expected_world)
                            for a, b in zip(actual, expected_row)) < .0003, identity
                 assert not obj.data.use_path, identity
                 if entry["Type"] == "SplineMeshComponent":
@@ -108,10 +132,15 @@ def main():
                     position = props["SplineCurves"]["Position"]
                     points = position["Points"]
                 indices = json.loads(obj.data["ue_spline_point_indices"])
+                curve_splines = list(obj.data.splines)
+                if segment:
+                    curve_splines = [curve_splines[index] for index in segment["SplineIndices"]]
+                    indices = [indices[index] for index in segment["SplineIndices"]]
+                    assert segment["Properties"] == props
                 assert sum(len(run) for run in indices) == len(points)
-                for spline, run in zip(obj.data.splines, indices):
+                for spline, run in zip(curve_splines, indices):
                     for control, index in zip(spline.bezier_points, run):
-                        assert (control.co - converted(points[index]["OutVal"], .01)).length < 2e-4, identity
+                        assert (control.co - component_to_curve @ converted(points[index]["OutVal"], .01)).length < 2e-4, identity
                     pairs = list(zip(range(len(run) - 1), range(1, len(run))))
                     if spline.use_cyclic_u:
                         pairs.append((len(run) - 1, 0))
@@ -133,7 +162,7 @@ def main():
                                     (t**3 - t**2)*interval*converted(b.get("ArriveTangent", {}), .01))
                             actual = ((1-t)**3*p0.co + 3*(1-t)**2*t*p0.handle_right +
                                       3*(1-t)*t**2*p1.handle_left + t**3*p1.co)
-                            error = (expected_position - actual).length
+                            error = (component_to_curve @ expected_position - actual).length
                             report["maxShapeErrorMeters"] = max(report["maxShapeErrorMeters"], error)
                             assert error < .0003, (identity, i, t, error)
                 report["types"][raw_entry["Type"]] += 1

@@ -574,7 +574,7 @@ def _import_matinee_data(
     # Keep a readable fallback for maps whose groups cannot be associated with
     # a MatineeActor (usually disabled ambient/FX data).
     if not objects_by_group:
-        raise ValueError("The cutscene map contains no Matinee actor timeline groups.")
+        raise ValueError(strings.MESSAGE_THE_CUTSCENE_MAP_CONTAINS_NO_MATINEE_ACTOR_TIMELINE_GROUPS)
     return _MatineeTimeline(created, end_frame, groups, placeholders_by_actor)
 
 
@@ -587,7 +587,7 @@ def make_matinee_importer(
 ) -> type[SQEX_LoggedOperator]:
     """Create one branded KH0.2/KH3 cutscene operator backed by common code."""
     browser = package_browser.make_state(
-        f"{game_label} Cutscene Maps", initial_directory=definition.initial_directory,
+        strings.LABEL_CUTSCENE_MAPS.format(game_label=(game_label)), initial_directory=definition.initial_directory,
         file_icon="SEQUENCE",
     )
     state: dict[str, Any] = {"paths": [], "cache_key": None, "source": ""}
@@ -618,10 +618,10 @@ def make_matinee_importer(
         try:
             indexed = refresh(context)
         except Exception as exc:
-            report(self, {"ERROR"}, f"{game_label} cutscene index failed: {exc}")
+            report(self, {"ERROR"}, strings.MESSAGE_CUTSCENE_INDEX_FAILED.format(game_label=(game_label), exc=(exc)))
             return {"CANCELLED"}
         if not indexed:
-            report(self, {"WARNING"}, f"No {game_label} Matinee cutscene maps were found.")
+            report(self, {"WARNING"}, strings.MESSAGE_NO_MATINEE_CUTSCENE_MAPS_WERE_FOUND.format(game_label=(game_label)))
             return {"CANCELLED"}
         self.start_frame = context.scene.frame_current
         self._load_last_import_settings(context)
@@ -636,10 +636,10 @@ def make_matinee_importer(
         layout.prop(self, "scale_factor")
         layout.prop(self, "import_existing_rig_animations")
         layout.label(
-            text=f"{len(state['paths']):,} {game_label} camera cutscene maps indexed ({state['source'] or 'memory'})",
+            text=strings.LABEL_CAMERA_CUTSCENE_MAPS_INDEXED.format(count=(len(state['paths'])), game_label=(game_label), value=(state['source'] or 'memory')),
             icon="SEQUENCE",
         )
-        layout.label(text="Imports Matinee camera/actor transforms and field-of-view curves.", icon="INFO")
+        layout.label(text=strings.LABEL_IMPORTS_MATINEE_CAMERA_ACTOR_TRANSFORMS_AND_FIELD_OF_VIEW_CURV, icon="INFO")
 
     def execute(self, context):
         try:
@@ -648,7 +648,7 @@ def make_matinee_importer(
             browser["paths"] = list(indexed)
             selected = package_browser.resolve_paths(context, browser, self.virtual_path)
             if not selected:
-                raise ValueError("Highlight or select at least one cutscene map.")
+                raise ValueError(strings.MESSAGE_HIGHLIGHT_OR_SELECT_AT_LEAST_ONE_CUTSCENE_MAP)
             collection = None
             created = actions = event_pawns = bound_event_pawns = 0
             end_frame = float(self.start_frame)
@@ -680,34 +680,34 @@ def make_matinee_importer(
                     end_frame = max(end_frame, timeline.end_frame)
             context.scene.frame_end = max(context.scene.frame_end, math.ceil(end_frame))
         except Exception as exc:
-            report(self, {"ERROR"}, f"{game_label} cutscene import failed: {exc}")
+            report(self, {"ERROR"}, strings.MESSAGE_CUTSCENE_IMPORT_FAILED.format(game_label=(game_label), exc=(exc)))
             return {"CANCELLED"}
         pawn_note = (
-            f"; {event_pawns} event-pawn component(s), {bound_event_pawns} bound to Matinee"
+            strings.MESSAGE_EVENT_PAWN_COMPONENT_S_BOUND_TO_MATINEE.format(event_pawns=(event_pawns), bound_event_pawns=(bound_event_pawns))
             if event_pawns else ""
         )
-        action_note = f"; {actions} full-body action(s) created" if actions else ""
-        report(self, {"INFO"}, f"Imported {len(selected)} {game_label} Matinee cutscene(s): {created} actor/camera object(s){pawn_note}{action_note}")
+        action_note = strings.MESSAGE_FULL_BODY_ACTION_S_CREATED.format(actions=(actions)) if actions else ""
+        report(self, {"INFO"}, strings.MESSAGE_IMPORTED_MATINEE_CUTSCENE_S_ACTOR_CAMERA_OBJECT_S.format(count=(len(selected)), game_label=(game_label), created=(created), pawn_note=(pawn_note), action_note=(action_note)))
         self._save_last_import_settings(context)
         return {"FINISHED"}
 
     attributes = {
         "bl_idname": bl_idname,
-        "bl_label": f"Cutscene from {game_label} Packages",
+        "bl_label": strings.LABEL_CUTSCENE_FROM_PACKAGES.format(game_label=(game_label)),
         "bl_description": strings.KINGDOM_HEARTS_MATINEE_IMPORT.format(game_label=game_label),
         "bl_options": {"REGISTER", "UNDO"},
         "_persisted_props": ("scale_factor", "import_existing_rig_animations"),
         "__annotations__": {
             "virtual_path": bpy.props.StringProperty(
-                name="Cutscene Map", search=search, search_options={"SUGGESTION"},
+                name=strings.LABEL_CUTSCENE_MAP, search=search, search_options={"SUGGESTION"},
             ),
-            "start_frame": bpy.props.IntProperty(name="Start Frame", default=1),
+            "start_frame": bpy.props.IntProperty(name=strings.LABEL_START_FRAME, default=1),
             "scale_factor": bpy.props.FloatProperty(
-                name="Scale", default=0.01, min=0.0001, max=100.0,
+                name=strings.LABEL_SCALE, default=0.01, min=0.0001, max=100.0,
                 description=strings.SHARED_SCALE_FACTOR,
             ),
             "import_existing_rig_animations": bpy.props.BoolProperty(
-                name="Load Full-Body Matinee Actions", default=True,
+                name=strings.LABEL_LOAD_FULL_BODY_MATINEE_ACTIONS, default=True,
                 description=strings.KINGDOM_HEARTS_MATINEE_EXISTING_RIG_ANIMATIONS,
             ),
         },

@@ -39,6 +39,10 @@ map_classes = [
     addon.game_packages.FF7R_REBIRTH_OT_import_mec_game_packages,
     importer.SQEX_OT_import_generic_unreal_umap,
 ]
+from addon.ui.textures import TEXTURE_RESOLUTION_ITEMS
+assert TEXTURE_RESOLUTION_ITEMS[-1][0] == "32768"
+assert len(TEXTURE_RESOLUTION_ITEMS) == 17
+
 for cls in map_classes:
     assert cls.draw is PackageMapOperator.draw
     assert cls.invoke is PackageMapOperator.invoke
@@ -88,7 +92,14 @@ class Layout:
     def row(self, **kwargs): return self.child("row")
     def column(self, **kwargs): return self.child("column")
     def box(self): return self.child("box")
-    def separator(self): pass
+    def split(self, **kwargs): return self.child("split")
+    def grid_flow(self, **kwargs):
+        child = self.child("grid")
+        child.grid_options = kwargs
+        return child
+    def separator(self, **kwargs):
+        child = self.child("separator")
+        child.separator_type = kwargs.get("type")
     def label(self, **kwargs): pass
     def prop(self, operator, name, **kwargs):
         assert hasattr(operator, name), name
@@ -107,39 +118,52 @@ for cls in map_classes:
     rebirth = cls is addon.game_packages.FF7R_REBIRTH_OT_import_mec_game_packages
     draw_package_map_options(layout, operator, massive_environment=rebirth)
     rows = [child.all_props() for child in layout.children if child.kind == "row"]
-    assert rows == [
-        ["recursive_import", "scale_factor"],
-        ["import_models", "offset_opposite_faces", "import_textures"] + (["import_splines"] if hasattr(operator, "import_splines") else []),
-        ["import_point_lights", "import_spot_lights", "import_rect_lights", "import_directional_lights"],
-        ["bake_light_parameters", "always_cast_shadows", "import_light_probes"],
-        ["exposure", "attenuation_radius_mult"],
-    ], rows
+    assert rows == [["recursive_import", "scale_factor"],
+                    ["defer_streaming_maps", "import_height_fog"],
+                    ["import_models", "import_cameras", "import_helpers", "include_hidden_objects"]], rows
     drawn = {"max_texture_resolution" if name == "max_texture_resolution_choice" else name for name in layout.all_props()}
     assert set(MAP_OPTION_NAMES) == drawn & set(MAP_OPTION_NAMES)
+    boxes = [child for child in layout.children if child.kind == "box"]
+    model_box = next(box for box in boxes if "show_component_types" in box.all_props())
+    light_box = next(box for box in boxes if "show_lights" in box.all_props())
+    texture_box = next(box for box in boxes if "show_textures" in box.all_props())
+    assert model_box.children[1].enabled
+    grid = model_box.children[1].children[0]
+    assert grid.grid_options["columns"] == 4 and grid.grid_options["even_columns"]
+    assert grid.all_props() == ["import_static_meshes", "import_skeletal_meshes", "import_foliage", "import_collision", "import_splines", "import_decals", "offset_opposite_faces"]
+    assert model_box.children[1].children[1].separator_type == "LINE"
+    assert set(texture_box.children[1].all_props()) == {"max_texture_resolution_choice", "texture_mip_offset"}
+    assert light_box.children[1].all_props() == ["import_point_lights", "import_spot_lights", "import_rect_lights", "import_directional_lights"]
+    assert light_box.children[2].all_props() == ["import_skylights", "import_light_probes", "bake_light_parameters", "always_cast_shadows"]
     assert ("lod_mode" in layout.all_props()) == rebirth
     has_nanite = cls is importer.SQEX_OT_import_generic_unreal_umap
     assert ("nanite_mode" in layout.all_props()) == has_nanite
-    if has_nanite:
-        assert set(NANITE_OPTION_NAMES) <= set(cls._persisted_props)
-        assert operator.nanite_mode == "FALLBACK"
     operator.import_models = False
-    operator.import_point_lights = operator.import_spot_lights = operator.import_rect_lights = False
-    operator.import_directional_lights = False
+    operator.import_textures = False
+    operator.show_lights = False
+    operator.show_textures = False
     layout = Layout()
     draw_package_map_options(layout, operator, massive_environment=rebirth)
-    rows = [child for child in layout.children if child.kind == "row"]
-    assert not rows[1].children[1].enabled and not rows[1].children[2].enabled
-    if hasattr(operator, "import_splines"):
-        assert rows[1].children[3].enabled  # Curves can be imported without meshes.
-    assert not rows[3].children[0].enabled and not rows[3].children[1].enabled
-    assert rows[3].children[2].enabled  # Probes are independent of local lights.
-    assert not rows[4].children[0].enabled
-    operator.import_directional_lights = True
-    layout = Layout()
-    draw_package_map_options(layout, operator, massive_environment=rebirth)
-    rows = [child for child in layout.children if child.kind == "row"]
-    assert rows[3].children[0].enabled and rows[3].children[1].enabled
-    assert rows[4].children[0].enabled and not rows[4].children[1].enabled
+    boxes = [child for child in layout.children if child.kind == "box"]
+    model_box = next(box for box in boxes if "show_component_types" in box.all_props())
+    texture_box = next(box for box in boxes if "show_textures" in box.all_props())
+    assert not model_box.children[1].enabled
+    assert "import_textures" not in texture_box.all_props()
+    assert "import_point_lights" not in layout.all_props()
+    independent_row = next(child for child in layout.children if child.kind == "row" and "import_models" in child.all_props())
+    assert all(cell.enabled for cell in independent_row.children)
+
+# Cameras and helpers remain usable with model geometry disabled.
+independent = [
+    {"Type": "CameraComponent", "Name": "IndependentCamera", "Properties": {}},
+    {"Type": "ArrowComponent", "Name": "IndependentArrow", "Properties": {}},
+]
+created, _ = map_import.import_map_entries(independent, "Independent.umap", 1, 1,
+    import_models=False, import_lights=False, import_cameras=True, import_helpers=True,
+    import_splines=False, game_features=False)
+assert created == 2
+assert bpy.data.collections.get("Independent_Cameras")
+assert bpy.data.collections.get("Independent_Arrows")
 
 migration = SimpleNamespace(import_lights=False, import_point_lights=True, import_spot_lights=True, import_rect_lights=True,
                             _load_last_import_settings=lambda context: None)
@@ -273,12 +297,18 @@ with (
     patch.object(importer, "_paths", lambda *args: GamePaths("fixture")),
     patch.object(importer, "_game_version", lambda *args: "GAME_UE4_27"),
     patch.object(importer, "_pbr_mapping", lambda *args: {}),
+    patch.object(importer, "_selected_profile", lambda *args: SimpleNamespace(prune_material_textures=False)),
     patch.object(importer, "_hidden_object_patterns", lambda *args: ()),
     patch.object(importer, "_current_index", lambda *args: {"umaps": runtime_paths}),
     patch.object(importer.session, "GenericSession", SessionFixture),
 ):
     assert bpy.ops.import_scene.sqex_generic_unreal_static_mesh(virtual_path="/Game/Mesh.Mesh") == {"FINISHED"}
     assert bpy.ops.import_scene.sqex_generic_unreal_skeletal_mesh(virtual_path="/Game/Rig.Rig") == {"FINISHED"}
+    before = set(bpy.data.objects)
+    assert bpy.ops.import_scene.ue_generic_unreal_umap(**options) == {"FINISHED"}
+    assert_baked_import(before)
+    assert SessionFixture.calls == runtime_paths
+    SessionFixture.calls.clear()
     before = set(bpy.data.objects)
     assert bpy.ops.import_scene.sqex_generic_unreal_umap(**options) == {"FINISHED"}
     assert_baked_import(before)

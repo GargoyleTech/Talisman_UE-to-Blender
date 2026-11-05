@@ -9,11 +9,12 @@ import bpy
 
 from ...core.blender.material_nodes import image_node as _image_node, image_normal_map, make_bsdf, material_for_texture_source, refresh_material_textures
 from ...core.blender.material_nodes import apply_world_grid_material, is_world_grid_material
+from ...core.blender.colors import ue_linear_to_working
 from ..rebirth.materials.rmi_surface import _renderer_constant_texture as _rebirth_renderer_constant_texture
 
 
-def _renderer_constant_texture(path):
-    constant = _rebirth_renderer_constant_texture(path)
+def _renderer_constant_texture(path, *, decode_srgb=True):
+    constant = _rebirth_renderer_constant_texture(path, decode_srgb=decode_srgb)
     if constant is not None:
         return constant
     normalized = path.replace("\\", "/")
@@ -26,10 +27,12 @@ def _renderer_constant_texture(path):
 
 
 def _texture_node(nodes, image_loader, path, *, label, location, colour_space):
-    constant = _renderer_constant_texture(path) if path else None
+    constant = _renderer_constant_texture(path, decode_srgb=colour_space == "sRGB") if path else None
     if constant is None:
         return _image_node(nodes, image_loader, path, label=label, location=location,
                            colour_space=colour_space)
+    if colour_space == "sRGB" and not re.search(r"_(?:bc4|bc5)(?:\.|$)", path, re.IGNORECASE):
+        constant = ue_linear_to_working(constant)
     scalar = _texture_name(path).endswith("_bc4")
     node = nodes.new("ShaderNodeValue" if scalar else "ShaderNodeRGB")
     node.name = label

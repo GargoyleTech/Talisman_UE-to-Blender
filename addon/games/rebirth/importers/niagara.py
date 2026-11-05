@@ -19,7 +19,7 @@ from ..profile import PROFILE
 
 DEFAULT_FOLDER = "End/Content/Effect"
 _BROWSER = package_browser.make_state(
-    "Niagara systems", initial_directory=DEFAULT_FOLDER, root_directory="End/Content", file_icon="PARTICLES",
+    strings.LABEL_NIAGARA_SYSTEMS, initial_directory=DEFAULT_FOLDER, root_directory="End/Content", file_icon="PARTICLES",
 )
 _INDEX_KEY = None
 
@@ -27,13 +27,13 @@ _INDEX_KEY = None
 def _paths(context):
     addon = context.preferences.addons.get(addon_package_name(__package__))
     if addon is None:
-        raise RuntimeError("Talisman preferences are unavailable.")
+        raise RuntimeError(strings.MESSAGE_TALISMAN_PREFERENCES_ARE_UNAVAILABLE)
     paths = PROFILE.paths_from_preferences(addon.preferences, bpy.path.abspath)
     if not paths.install_root or not os.path.isdir(paths.install_root):
-        raise FileNotFoundError("Set a valid FINAL FANTASY VII REBIRTH install folder.")
+        raise FileNotFoundError(strings.MESSAGE_SET_A_VALID_FINAL_FANTASY_VII_REBIRTH_INSTALL_FOLDER)
     for path, label in ((paths.oodle_dll, "Oodle DLL"), (paths.usmap_path, "Rebirth .usmap")):
         if path and not os.path.isfile(path):
-            raise FileNotFoundError(f"The configured {label} does not exist.")
+            raise FileNotFoundError(strings.MESSAGE_THE_CONFIGURED_DOES_NOT_EXIST.format(label=(label)))
     return paths
 
 
@@ -68,9 +68,9 @@ def refresh_index(context, folder=DEFAULT_FOLDER, *, force=False):
         )
         index = response.get("index")
         if not isinstance(index, dict):
-            raise RuntimeError("The bundled bridge does not support Niagara indexing. Reinstall the matching add-on and bridge.")
+            raise RuntimeError(strings.MESSAGE_THE_BUNDLED_BRIDGE_DOES_NOT_SUPPORT_NIAGARA_INDEXING_REINSTALL)
         if index.get("failures") and not index.get("readablePackages"):
-            raise ValueError("No readable package headers were found in this folder.")
+            raise ValueError(strings.MESSAGE_NO_READABLE_PACKAGE_HEADERS_WERE_FOUND_IN_THIS_FOLDER)
         _BROWSER["paths"] = list(index.get("paths") or [])
         _INDEX_KEY = key
     return _BROWSER["paths"]
@@ -86,7 +86,7 @@ def _activate(context, paths, folder):
 
 class FF7R_REBIRTH_OT_refresh_niagara_assets(SQEX_LoggedOperator):
     bl_idname = "wm.ff7r_rebirth_refresh_niagara_assets"
-    bl_label = "Refresh Niagara Assets"
+    bl_label = strings.LABEL_REFRESH_NIAGARA_ASSETS
     bl_description = strings.REBIRTH_NIAGARA_REFRESH
     bl_options = {'INTERNAL'}
     path_filter: bpy.props.StringProperty(options={'HIDDEN'})
@@ -95,29 +95,29 @@ class FF7R_REBIRTH_OT_refresh_niagara_assets(SQEX_LoggedOperator):
         try:
             _activate(context, refresh_index(context, self.path_filter, force=True), self.path_filter)
         except Exception as exc:
-            report(self, {'ERROR'}, f"Niagara asset list failed: {exc}")
+            report(self, {'ERROR'}, strings.MESSAGE_NIAGARA_ASSET_LIST_FAILED.format(exc=(exc)))
             return {'CANCELLED'}
         return {'FINISHED'}
 
 
 class FF7R_REBIRTH_OT_import_niagara_game_packages(SQEX_LoggedOperator):
     bl_idname = "import_scene.ff7r_rebirth_niagara_game_packages"
-    bl_label = "Niagara Meshes from Rebirth Packages"
+    bl_label = strings.LABEL_NIAGARA_MESHES_FROM_REBIRTH_PACKAGES
     bl_description = strings.REBIRTH_NIAGARA_DESCRIPTION
     bl_options = {'REGISTER', 'UNDO'}
     _persisted_props = ("scale_factor", "import_textures", *TEXTURE_OPTION_NAMES)
 
     virtual_path: bpy.props.StringProperty(
-        name="Asset Path", description=strings.REBIRTH_NIAGARA_VIRTUAL_PATH, options={'HIDDEN'},
+        name=strings.LABEL_ASSET_PATH, description=strings.REBIRTH_NIAGARA_VIRTUAL_PATH, options={'HIDDEN'},
     )
     path_filter: bpy.props.StringProperty(
-        name="Asset Folder", default=DEFAULT_FOLDER, description=strings.REBIRTH_NIAGARA_FOLDER,
+        name=strings.LABEL_ASSET_FOLDER, default=DEFAULT_FOLDER, description=strings.REBIRTH_NIAGARA_FOLDER,
     )
     scale_factor: bpy.props.FloatProperty(
-        name="Scale", default=0.01, min=0.000001, max=100, description=strings.SHARED_SCALE_FACTOR,
+        name=strings.LABEL_SCALE, default=0.01, min=0.000001, max=100, description=strings.SHARED_SCALE_FACTOR,
     )
     import_textures: bpy.props.BoolProperty(
-        name="Import Textures", default=True, description=strings.REBIRTH_MEC_IMPORT_TEXTURES,
+        name=strings.LABEL_IMPORT_TEXTURES, default=True, description=strings.REBIRTH_MEC_IMPORT_TEXTURES,
     )
     __annotations__.update(texture_properties())
 
@@ -131,7 +131,7 @@ class FF7R_REBIRTH_OT_import_niagara_game_packages(SQEX_LoggedOperator):
             self.virtual_path = ""
             _activate(context, refresh_index(context, self.path_filter), self.path_filter)
         except Exception as exc:
-            report(self, {'ERROR'}, f"Niagara asset list failed: {exc}")
+            report(self, {'ERROR'}, strings.MESSAGE_NIAGARA_ASSET_LIST_FAILED.format(exc=(exc)))
             return {'CANCELLED'}
         return package_browser.invoke_dialog(self, context, width=1000)
 
@@ -140,14 +140,14 @@ class FF7R_REBIRTH_OT_import_niagara_game_packages(SQEX_LoggedOperator):
         folder = layout.row(align=True)
         folder.prop(self, "path_filter")
         folder.operator(FF7R_REBIRTH_OT_refresh_niagara_assets.bl_idname,
-                        text="Refresh Assets", icon="FILE_REFRESH").path_filter = self.path_filter
+                        text=strings.LABEL_REFRESH_ASSETS, icon="FILE_REFRESH").path_filter = self.path_filter
         package_browser.draw(layout, context, _BROWSER)
         layout.prop(self, "scale_factor")
         layout.prop(self, "import_textures")
         textures = layout.column()
         textures.enabled = self.import_textures
         draw_texture_options(textures, self)
-        layout.label(text="Mesh/material resources only. Materials use the generic UE pipeline.", icon="INFO")
+        layout.label(text=strings.LABEL_MESH_MATERIAL_RESOURCES_ONLY_MATERIALS_USE_THE_GENERIC_UE_PIPE, icon="INFO")
 
     def cancel(self, context):
         package_browser.close_dialog(self)
@@ -161,12 +161,12 @@ class FF7R_REBIRTH_OT_import_niagara_game_packages(SQEX_LoggedOperator):
                 path = self.virtual_path.strip().replace("\\", "/")
                 virtual = _game_asset_path_to_virtual_uasset(path, profile=PROFILE)
                 if not virtual:
-                    raise ValueError("Use a mounted Rebirth .uasset path or a /Game object path.")
+                    raise ValueError(strings.MESSAGE_USE_A_MOUNTED_REBIRTH_UASSET_PATH_OR_A_GAME_OBJECT_PATH)
                 selected_paths = [virtual]
             else:
                 selected_paths = package_browser.selected_paths(context, _BROWSER)
             if not selected_paths:
-                raise ValueError("Select at least one Niagara system in the package browser.")
+                raise ValueError(strings.MESSAGE_SELECT_AT_LEAST_ONE_NIAGARA_SYSTEM_IN_THE_PACKAGE_BROWSER)
             object_count = mesh_count = skipped = 0
             failures = []
             with NiagaraSession(paths, import_textures=self.import_textures, **texture_options(self)) as mounted:
@@ -182,20 +182,19 @@ class FF7R_REBIRTH_OT_import_niagara_game_packages(SQEX_LoggedOperator):
                         for warning in result.warnings:
                             print(f"[Niagara resource WARNING] {asset_path}: {warning}")
                     except Exception as exc:
-                        failures.append(f"{asset_path}: {exc}")
+                        failures.append(strings.MESSAGE_TEXT_D9621874.format(asset_path=(asset_path), exc=(exc)))
                         print(f"[Niagara resource WARNING] {asset_path}: {exc}")
         except Exception as exc:
-            report(self, {'ERROR'}, f"Niagara mesh import failed: {exc}")
+            report(self, {'ERROR'}, strings.MESSAGE_NIAGARA_MESH_IMPORT_FAILED.format(exc=(exc)))
             return {'CANCELLED'}
         if not object_count:
-            report(self, {'WARNING'}, "No readable Niagara mesh resources were imported. "
-                   + (f"{len(failures)} resource failure(s); see console." if failures else "Non-mesh renderers are not imported."))
+            report(self, {'WARNING'}, strings.MESSAGE_NO_READABLE_NIAGARA_MESH_RESOURCES_WERE_IMPORTED
+                   + (strings.MESSAGE_RESOURCE_FAILURE_S_SEE_CONSOLE_76CD4C34.format(count=(len(failures))) if failures else strings.MESSAGE_NON_MESH_RENDERERS_ARE_NOT_IMPORTED))
             return {'CANCELLED'}
         self._save_last_import_settings(context)
         report(self, {'WARNING'} if failures else {'INFO'},
-               f"Imported {object_count} Niagara mesh/material object(s), {mesh_count} mesh datablock(s); "
-               f"{skipped} non-mesh renderer(s) skipped."
-               + (f" {len(failures)} resource failure(s); see console." if failures else ""))
+               strings.MESSAGE_IMPORTED_NIAGARA_MESH_MATERIAL_OBJECT_S_MESH_DATABLOCK_S_NON_M.format(object_count=(object_count), mesh_count=(mesh_count), skipped=(skipped))
+               + (strings.MESSAGE_RESOURCE_FAILURE_S_SEE_CONSOLE.format(count=(len(failures))) if failures else ""))
         return {'FINISHED'}
 
 

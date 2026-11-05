@@ -18,7 +18,7 @@ from . import static_mesh
 
 
 _CUTSCENE_BROWSER = package_browser.make_state(
-    "Remake LevelSequence camera packages",
+    strings.LABEL_REMAKE_LEVELSEQUENCE_CAMERA_PACKAGES,
     initial_directory="End/Content/GameContents/Cut/Game",
     file_icon="CAMERA_DATA",
 )
@@ -54,24 +54,24 @@ def _refresh_cutscenes(context, *, force=False) -> list[str]:
 
 class FF7R_REMAKE_OT_import_cutscene_game_packages(SQEX_LoggedOperator):
     bl_idname = "import_scene.ff7r_remake_cutscene_game_packages"
-    bl_label = "Cutscene from Remake Packages"
+    bl_label = strings.LABEL_CUTSCENE_FROM_REMAKE_PACKAGES
     bl_description = strings.REMAKE_CUTSCENE_DESCRIPTION
     bl_options = {"REGISTER", "UNDO"}
 
     virtual_path: bpy.props.StringProperty(
-        name="Cutscene",
+        name=strings.LABEL_CUTSCENE,
         description=strings.REMAKE_CUTSCENE_VIRTUAL_PATH,
         search=_search_cutscenes,
         search_options={"SUGGESTION"},
     )
-    import_cameras: bpy.props.BoolProperty(name="Import Cameras", default=True)
-    import_lights: bpy.props.BoolProperty(name="Import Lights", default=True)
+    import_cameras: bpy.props.BoolProperty(name=strings.LABEL_IMPORT_CAMERAS, default=True)
+    import_lights: bpy.props.BoolProperty(name=strings.LABEL_IMPORT_LIGHTS, default=True)
     import_characters: bpy.props.BoolProperty(
-        name="Apply Character Sequencing",
+        name=strings.LABEL_APPLY_CHARACTER_SEQUENCING,
         description=strings.REMAKE_CUTSCENE_IMPORT_CHARACTERS,
         default=True,
     )
-    always_cast_shadows: bpy.props.BoolProperty(name="Always Cast Shadows", default=False)
+    always_cast_shadows: bpy.props.BoolProperty(name=strings.LABEL_ALWAYS_CAST_SHADOWS_BC1060D9, default=False)
 
     _persisted_props = ("import_cameras", "import_lights", "import_characters", "always_cast_shadows")
 
@@ -80,10 +80,10 @@ class FF7R_REMAKE_OT_import_cutscene_game_packages(SQEX_LoggedOperator):
         try:
             paths = _refresh_cutscenes(context)
         except Exception as exc:
-            report(self, {"ERROR"}, f"Remake cutscene index failed: {exc}")
+            report(self, {"ERROR"}, strings.MESSAGE_REMAKE_CUTSCENE_INDEX_FAILED.format(exc=(exc)))
             return {"CANCELLED"}
         if not paths:
-            report(self, {"WARNING"}, "No Remake _Camera LevelSequence packages were found.")
+            report(self, {"WARNING"}, strings.MESSAGE_NO_REMAKE_CAMERA_LEVELSEQUENCE_PACKAGES_WERE_FOUND)
             return {"CANCELLED"}
         package_browser.activate(context, _CUTSCENE_BROWSER, paths, dialog_operator=self.bl_idname)
         return context.window_manager.invoke_props_dialog(self, width=1000)
@@ -95,9 +95,9 @@ class FF7R_REMAKE_OT_import_cutscene_game_packages(SQEX_LoggedOperator):
         layout.prop(self, "import_lights")
         layout.prop(self, "import_characters")
         layout.prop(self, "always_cast_shadows")
-        layout.label(text=f"{len(_CUTSCENES):,} Remake camera sequences indexed", icon="PACKAGE")
+        layout.label(text=strings.LABEL_REMAKE_CAMERA_SEQUENCES_INDEXED.format(count=(len(_CUTSCENES))), icon="PACKAGE")
         if self.import_characters:
-            layout.label(text="Character actions must be imported first and retain their package source paths.", icon="INFO")
+            layout.label(text=strings.LABEL_CHARACTER_ACTIONS_MUST_BE_IMPORTED_FIRST_AND_RETAIN_THEIR_PACK, icon="INFO")
 
     def execute(self, context):
         try:
@@ -105,12 +105,12 @@ class FF7R_REMAKE_OT_import_cutscene_game_packages(SQEX_LoggedOperator):
             _CUTSCENE_BROWSER["paths"] = list(compatible)
             selected = package_browser.resolve_paths(context, _CUTSCENE_BROWSER, self.virtual_path)
             if len(selected) != 1:
-                raise ValueError("Select exactly one _Camera package.")
+                raise ValueError(strings.MESSAGE_SELECT_EXACTLY_ONE_CAMERA_PACKAGE)
             camera_path = selected[0]
             root = camera_path[:-len("_Camera.uasset")]
             paths = static_mesh._configured_paths(context)
         except Exception as exc:
-            report(self, {"ERROR"}, f"Remake cutscene import failed: {exc}")
+            report(self, {"ERROR"}, strings.MESSAGE_REMAKE_CUTSCENE_IMPORT_FAILED.format(exc=(exc)))
             return {"CANCELLED"}
 
         name = Path(root).name
@@ -143,13 +143,12 @@ class FF7R_REMAKE_OT_import_cutscene_game_packages(SQEX_LoggedOperator):
         except Exception as exc:
             print(f"[FF7R Remake cutscene] Import failed for '{camera_path}':")
             traceback.print_exc()
-            report(self, {"ERROR"}, f"Remake cutscene import failed: {exc}")
+            report(self, {"ERROR"}, strings.MESSAGE_REMAKE_CUTSCENE_IMPORT_FAILED.format(exc=(exc)))
             return {"CANCELLED"}
         adopted = shared_packages._adopt_new_scene_collections(scene, collection, known_collections)
         report(self, {"INFO"},
-               f"Imported Remake cutscene '{name}' into '{collection.name}' "
-               f"({len(collection.all_objects)} object(s)"
-               + (f", {adopted} adopted collection(s)" if adopted else "") + ").")
+               strings.MESSAGE_IMPORTED_REMAKE_CUTSCENE_INTO_OBJECT_S.format(name=(name), name_2=(collection.name), count=(len(collection.all_objects)))
+               + (strings.MESSAGE_ADOPTED_COLLECTION_S.format(adopted=(adopted)) if adopted else "") + strings.MESSAGE_TEXT_D4191940)
         self._save_last_import_settings(context)
         return {"FINISHED"}
 

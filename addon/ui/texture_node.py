@@ -30,26 +30,26 @@ class SQEX_ShaderNodeUnrealTexture(bpy.types.ShaderNodeCustomGroup):
 
     browser_id: bpy.props.StringProperty(options={"HIDDEN"})
     game_key: bpy.props.StringProperty(default=browser.NONE, options={"HIDDEN"})
-    game: bpy.props.EnumProperty(name="Game", description=strings.TEXTURE_BROWSER_GAME,
+    game: bpy.props.EnumProperty(name=strings.LABEL_GAME, description=strings.TEXTURE_BROWSER_GAME,
                                  items=browser.game_items, get=browser.game_get, set=browser.game_set,
                                  update=browser.game_changed)
-    browser_open: bpy.props.BoolProperty(name="Browse Textures", default=True,
+    browser_open: bpy.props.BoolProperty(name=strings.LABEL_BROWSE_TEXTURES, default=True,
                                          description=strings.TEXTURE_BROWSER_EXPAND)
     browser_entries: bpy.props.CollectionProperty(type=browser.SQEX_PG_texture_browser_entry, options={"SKIP_SAVE"})
     active_index: bpy.props.IntProperty(default=-1, min=-1, update=browser.highlight_changed, options={"SKIP_SAVE"})
     directory: bpy.props.StringProperty(options={"SKIP_SAVE"})
-    search: bpy.props.StringProperty(name="Search", description=strings.TEXTURE_BROWSER_SEARCH,
+    search: bpy.props.StringProperty(name=strings.LABEL_SEARCH, description=strings.TEXTURE_BROWSER_SEARCH,
                                     options={"TEXTEDIT_UPDATE", "SKIP_SAVE"}, update=browser.search_changed)
     browser_page: bpy.props.IntProperty(default=0, min=0, options={"SKIP_SAVE"})
     browser_message: bpy.props.StringProperty(options={"SKIP_SAVE"})
-    show_preview: bpy.props.BoolProperty(name="Preview", default=True, description=strings.TEXTURE_BROWSER_PREVIEW,
+    show_preview: bpy.props.BoolProperty(name=strings.LABEL_PREVIEW, default=True, description=strings.TEXTURE_BROWSER_PREVIEW,
                                         update=browser.highlight_changed)
     image: bpy.props.PointerProperty(type=bpy.types.Image, update=image_changed)
-    interpolation: bpy.props.EnumProperty(name="Interpolation", items=(
-        ("Linear", "Linear", ""), ("Closest", "Closest", ""), ("Cubic", "Cubic", ""), ("Smart", "Smart", "")),
+    interpolation: bpy.props.EnumProperty(name=strings.LABEL_INTERPOLATION, items=(
+        ("Linear", strings.LABEL_LINEAR, ""), ("Closest", strings.LABEL_CLOSEST, ""), ("Cubic", strings.LABEL_CUBIC, ""), ("Smart", strings.LABEL_SMART, "")),
         default="Linear", update=sampling_changed)
-    extension: bpy.props.EnumProperty(name="Extension", items=(
-        ("REPEAT", "Repeat", ""), ("EXTEND", "Extend", ""), ("CLIP", "Clip", ""), ("MIRROR", "Mirror", "")),
+    extension: bpy.props.EnumProperty(name=strings.LABEL_EXTENSION_659087D3, items=(
+        ("REPEAT", strings.LABEL_REPEAT, ""), ("EXTEND", strings.LABEL_EXTEND, ""), ("CLIP", strings.LABEL_CLIP, ""), ("MIRROR", strings.LABEL_MIRROR, "")),
         default="REPEAT", update=sampling_changed)
 
     def init(self, _context):
@@ -107,14 +107,14 @@ class SQEX_ShaderNodeUnrealTexture(bpy.types.ShaderNodeCustomGroup):
         current = browser._STATES.get(self.browser_id)
         row = layout.row()
         row.enabled = not current or current.batch is None
-        row.prop(self, "game", text="Game")
+        browser.draw_game_selector(row, context, self)
         if self.browser_message:
             import textwrap
             for line in textwrap.wrap(self.browser_message, width=40):
                 layout.label(text=line, icon="INFO")
         if self.game_key != browser.NONE:
             row = layout.row(align=True)
-            row.prop(self, "browser_open", text="Browse Textures", emboss=False,
+            row.prop(self, "browser_open", text=strings.LABEL_BROWSE_TEXTURES, emboss=False,
                      icon="TRIA_DOWN" if self.browser_open else "TRIA_RIGHT")
             browser._button(row, "node.sqex_texture_popup", self, text="", icon="FULLSCREEN_ENTER")
             if self.browser_open:
@@ -124,7 +124,7 @@ class SQEX_ShaderNodeUnrealTexture(bpy.types.ShaderNodeCustomGroup):
             row = layout.row(align=True)
             row.prop(self, "interpolation", text="")
             row.prop(self, "extension", text="")
-            layout.prop(self.image.colorspace_settings, "name", text="Color Space")
+            layout.prop(self.image.colorspace_settings, "name", text=strings.LABEL_COLOR_SPACE)
 
 
 CLASSES = (SQEX_ShaderNodeUnrealTexture,)

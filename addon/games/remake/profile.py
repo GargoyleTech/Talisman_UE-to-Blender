@@ -1,11 +1,13 @@
 """Package configuration for FINAL FANTASY VII REMAKE INTERGRADE."""
 
+from ...language import strings
+
 from ...core.profiles import GameProfile
 
 
 PROFILE = GameProfile(
     key="remake",
-    label="FINAL FANTASY VII REMAKE INTERGRADE",
+    label=strings.LABEL_FINAL_FANTASY_VII_REMAKE_INTERGRADE,
     gargoyle_profile="remake",
     engine_label="UE 4.18 (FF7 Remake custom profile)",
     package_relative_path=("End", "Content", "Paks"),

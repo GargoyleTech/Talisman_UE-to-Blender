@@ -53,19 +53,18 @@ def _preferences(context):
 def _configured_paths(context):
     preferences = _preferences(context)
     if preferences is None:
-        raise RuntimeError("FF7R add-on preferences are unavailable.")
+        raise RuntimeError(strings.MESSAGE_FF7R_ADD_ON_PREFERENCES_ARE_UNAVAILABLE)
     paths = PROFILE.paths_from_preferences(preferences, bpy.path.abspath)
     if not paths.install_root or not os.path.isdir(paths.install_root):
         raise FileNotFoundError(
-            "Set a valid FINAL FANTASY VII REMAKE INTERGRADE install folder."
+            strings.MESSAGE_SET_A_VALID_FINAL_FANTASY_VII_REMAKE_INTERGRADE_INSTALL_FOLDER
         )
     if not paths.usmap_path or not os.path.isfile(paths.usmap_path):
         raise FileNotFoundError(
-            "Set a valid Remake mapping file. Remake is UE 4.18, but its cooked "
-            "packages use unversioned properties and still require mappings."
+            strings.MESSAGE_SET_A_VALID_REMAKE_MAPPING_FILE_REMAKE_IS_UE_4_18_BUT_ITS_COOK
         )
     if paths.oodle_dll and not os.path.isfile(paths.oodle_dll):
-        raise FileNotFoundError("The configured shared Oodle DLL does not exist.")
+        raise FileNotFoundError(strings.MESSAGE_THE_CONFIGURED_SHARED_OODLE_DLL_DOES_NOT_EXIST)
     return paths
 
 
@@ -230,7 +229,7 @@ def _post_skeleton(
 
 DEFINITION = shared_mesh.make_definition(
     PROFILE,
-    game_name="Remake",
+    game_name=strings.LABEL_REMAKE,
     initial_directory="End/Content",
     default_virtual_path=DEFAULT_STATIC_MESH_PATH,
     default_skeletal_mesh_path=DEFAULT_SKELETAL_MESH_PATH,
@@ -288,20 +287,20 @@ FF7R_REMAKE_OT_import_skeletal_mesh_game_packages = (
 
 class FF7R_REMAKE_OT_import_kdi_game_packages(SQEX_LoggedOperator):
     bl_idname = "import_scene.ff7r_remake_kdi_game_packages"
-    bl_label = "KineDriver from Remake Packages"
+    bl_label = strings.LABEL_KINEDRIVER_FROM_REMAKE_PACKAGES
     bl_description = (
         strings.REMAKE_KDI_DESCRIPTION
     )
     bl_options = {"REGISTER", "UNDO"}
 
     virtual_path: bpy.props.StringProperty(
-        name="Package KDI",
+        name=strings.LABEL_PACKAGE_KDI,
         description=strings.REMAKE_KDI_VIRTUAL_PATH,
         search=_search_virtual_kdis,
         search_options={"SORT"},
     )
     replace_previous_generated: bpy.props.BoolProperty(
-        name="Replace previous generated KDI layer",
+        name=strings.LABEL_REPLACE_PREVIOUS_GENERATED_KDI_LAYER,
         default=True,
     )
 
@@ -313,19 +312,19 @@ class FF7R_REMAKE_OT_import_kdi_game_packages(SQEX_LoggedOperator):
             report(
                 self,
                 {"ERROR"},
-                "Select the imported Remake armature and make it active",
+                strings.MESSAGE_SELECT_THE_IMPORTED_REMAKE_ARMATURE_AND_MAKE_IT_ACTIVE,
             )
             return {"CANCELLED"}
         try:
             paths = refresh_kdi_index(context)
         except Exception as exc:
-            report(self, {"ERROR"}, f"Remake KDI index failed: {exc}")
+            report(self, {"ERROR"}, strings.MESSAGE_REMAKE_KDI_INDEX_FAILED.format(exc=(exc)))
             return {"CANCELLED"}
         if not paths:
             report(
                 self,
                 {"WARNING"},
-                "No Remake _KDI assets were found in the mounted packages.",
+                strings.MESSAGE_NO_REMAKE_KDI_ASSETS_WERE_FOUND_IN_THE_MOUNTED_PACKAGES,
             )
             return {"CANCELLED"}
         self._load_last_import_settings(context)
@@ -334,13 +333,13 @@ class FF7R_REMAKE_OT_import_kdi_game_packages(SQEX_LoggedOperator):
     def draw(self, _context):
         layout = self.layout
         layout.label(
-            text=f"{len(_VIRTUAL_KDIS):,} Remake KDI assets indexed", icon="PACKAGE"
+            text=strings.LABEL_REMAKE_KDI_ASSETS_INDEXED.format(count=(len(_VIRTUAL_KDIS))), icon="PACKAGE"
         )
         layout.prop(self, "virtual_path", icon="VIEWZOOM")
         layout.prop(self, "replace_previous_generated")
         layout.separator()
         layout.label(
-            text="Uses Remake's legacy graph and the selected armature's KDI axes."
+            text=strings.LABEL_USES_REMAKE_S_LEGACY_GRAPH_AND_THE_SELECTED_ARMATURE_S_KDI_AXE
         )
 
     def execute(self, context):
@@ -349,7 +348,7 @@ class FF7R_REMAKE_OT_import_kdi_game_packages(SQEX_LoggedOperator):
             report(
                 self,
                 {"ERROR"},
-                "Select the imported Remake armature and make it active",
+                strings.MESSAGE_SELECT_THE_IMPORTED_REMAKE_ARMATURE_AND_MAKE_IT_ACTIVE,
             )
             return {"CANCELLED"}
         try:
@@ -357,7 +356,7 @@ class FF7R_REMAKE_OT_import_kdi_game_packages(SQEX_LoggedOperator):
             virtual_path = self.virtual_path.strip().replace("\\", "/").lstrip("/")
             if virtual_path not in refresh_kdi_index(context):
                 raise ValueError(
-                    "Choose a KDI asset from the Remake package search results."
+                    strings.MESSAGE_CHOOSE_A_KDI_ASSET_FROM_THE_REMAKE_PACKAGE_SEARCH_RESULTS
                 )
             with shared_packages.PackageAssetSession(
                 paths.install_root,
@@ -389,22 +388,22 @@ class FF7R_REMAKE_OT_import_kdi_game_packages(SQEX_LoggedOperator):
                     coordinate_profile=coordinate_profile,
                 )
         except Exception as exc:
-            report(self, {"ERROR"}, f"Remake KDI import failed: {exc}")
+            report(self, {"ERROR"}, strings.MESSAGE_REMAKE_KDI_IMPORT_FAILED.format(exc=(exc)))
             return {"CANCELLED"}
         if result != {"FINISHED"}:
             report(
-                self, {"ERROR"}, "The Remake KDI driver generator could not complete."
+                self, {"ERROR"}, strings.MESSAGE_THE_REMAKE_KDI_DRIVER_GENERATOR_COULD_NOT_COMPLETE
             )
             return {"CANCELLED"}
         self._save_last_import_settings(context)
-        report(self, {"INFO"}, f"Imported Remake KDI drivers from {virtual_path}")
+        report(self, {"INFO"}, strings.MESSAGE_IMPORTED_REMAKE_KDI_DRIVERS_FROM.format(virtual_path=(virtual_path)))
         return {"FINISHED"}
 
 
 FF7R_REMAKE_OT_import_umap_game_packages = make_umap_importer(
     class_name="FF7R_REMAKE_OT_import_umap_game_packages",
     bl_idname="import_scene.ff7r_remake_umap_game_packages",
-    game_label="Remake",
+    game_label=strings.LABEL_REMAKE,
     profile=PROFILE,
     configured_paths=_configured_paths,
     material_builder=materials.build_material,

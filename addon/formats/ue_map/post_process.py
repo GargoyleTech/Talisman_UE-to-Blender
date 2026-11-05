@@ -1,5 +1,7 @@
 """Preserve post-process camera regions and build reusable HDR LUT groups."""
 
+from ...language import strings
+
 import json
 import bpy
 
@@ -53,7 +55,7 @@ def create_lut_group(name, image=None, strength=1.0):
     output.location = (1800, 400)
     if image is None:
         links.new(source.outputs["Image"], output.inputs["Image"])
-        group["ue_lut_status"] = "No LUT loaded; image passes through"
+        group["ue_lut_status"] = strings.MESSAGE_ASSET_LUT_MISSING
         return group
     size = int(image["ue_lut_size"])
     group["ue_lut_image"] = image.name
@@ -141,7 +143,7 @@ def create_lut_group(name, image=None, strength=1.0):
         links.new(blended, result.inputs[channel])
     links.new(original.outputs["Alpha"], result.inputs["Alpha"])
     links.new(result.outputs[0], output.inputs["Image"])
-    group["ue_lut_status"] = "Loaded; trilinear HDR LUT"
+    group["ue_lut_status"] = strings.MESSAGE_ASSET_LUT_LOADED
     return group
 
 
@@ -161,7 +163,7 @@ def import_camera_regions(data, source_name, location_scale, rotation_from_relat
         obj.rotation_euler = rotation_from_relative(props.get("RelativeRotation", {}))
         obj.scale = worlds.scale_from_relative(props.get("RelativeScale3D", {}))
         obj["source_type"] = "PostProcessCameraComponent"
-        obj["sqex_source_map"] = source_name
+        obj["ue_source_map"] = obj["sqex_source_map"] = source_name
         obj["ue_component_properties"] = json.dumps(props, ensure_ascii=False)
         _properties(obj, props)
         collection.objects.link(obj)
@@ -178,7 +180,7 @@ def import_camera_regions(data, source_name, location_scale, rotation_from_relat
                 print(f"[Post-process] Could not load LUT '{lut_path}': {exc}")
         strength = correction_props.get("ColorCorrectionLUTIntensity", 1.0)
         group = create_lut_group(obj.name + " Color Correction", image, float(strength))
-        group["sqex_source_map"] = source_name
+        group["ue_source_map"] = group["sqex_source_map"] = source_name
         group["ue_camera_properties"] = obj["ue_component_properties"]
         group["ue_correction_properties"] = json.dumps(correction_props, ensure_ascii=False)
         group["ue_lut_path"] = lut_path

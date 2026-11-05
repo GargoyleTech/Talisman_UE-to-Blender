@@ -1,5 +1,7 @@
 """Kingdom Hearts III binding for the shared static-mesh importer."""
 
+from ....language import strings
+
 from ...kingdom_hearts.importers import static_mesh as shared_static_mesh
 from ...kingdom_hearts.importers import matinee as shared_matinee
 from ...kingdom_hearts import materials as kh_materials
@@ -9,7 +11,7 @@ from ..profile import PROFILE
 
 DEFINITION = shared_static_mesh.make_definition(
     PROFILE,
-    game_name="Kingdom Hearts III",
+    game_name=strings.LABEL_KINGDOM_HEARTS_III,
     default_virtual_path=(
         "KINGDOM HEARTS III/Content/Blueprints/Gimmick/bt/"
         "SM_bt_GodRay_Plane.uasset"
@@ -66,7 +68,7 @@ SQEX_KH3_OT_import_animation_game_packages = shared_static_mesh.make_animation_i
 SQEX_KH3_OT_import_umap_game_packages = make_umap_importer(
     class_name="SQEX_KH3_OT_import_umap_game_packages",
     bl_idname="import_scene.sqex_kh3_umap_game_packages",
-    game_label="Kingdom Hearts III",
+    game_label=strings.LABEL_KINGDOM_HEARTS_III,
     profile=PROFILE,
     configured_paths=_configured_paths,
     material_builder=kh_materials.build_material,

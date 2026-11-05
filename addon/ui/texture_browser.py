@@ -21,6 +21,7 @@ from ..language import strings
 
 
 NODE_TYPE = "SQEX_ShaderNodeUnrealTexture"
+LUT_NODE_TYPE = "SQEX_CompositorNodeUnrealLUT"
 NONE = "NONE"
 _STATES = {}
 _ENUM_ITEMS = {}
@@ -36,9 +37,47 @@ def game_choices(context=None):
     items = [("title:" + profile.key, profile.label) for profile in SUPPORTED_PROFILES]
     prefs = preferences(context)
     if prefs:
-        items.extend(("custom:" + profile.profile_id, profile.name or "Unnamed Profile")
+        items.extend(("custom:" + profile.profile_id, profile.name or strings.LABEL_UNNAMED_PROFILE)
                      for profile in prefs.generic_unreal_profiles if profile.profile_id)
     return [(NONE, " ")] + sorted(items, key=lambda item: (item[1].casefold(), item[0]))
+
+
+def game_is_configured(key, context=None):
+    if key == NONE:
+        return True
+    prefs = preferences(context)
+    if prefs is None:
+        return False
+    if key.startswith("title:"):
+        profile = next((profile for profile in SUPPORTED_PROFILES if "title:" + profile.key == key), None)
+        path = getattr(prefs, profile.install_root_property, "") if profile else ""
+    else:
+        profile = next((profile for profile in prefs.generic_unreal_profiles
+                        if "custom:" + profile.profile_id == key), None)
+        path = profile.game_path if profile else ""
+    return bool(path.strip())
+
+
+class SQEX_MT_texture_games(bpy.types.Menu):
+    bl_idname = "SQEX_MT_texture_games"
+    bl_label = strings.LABEL_GAME
+
+    def draw(self, context):
+        node = getattr(context, "sqex_texture_game_target", None)
+        if node is None:
+            return
+        for key, label in game_choices(context):
+            row = self.layout.row()
+            row.enabled = game_is_configured(key, context)
+            row.prop_enum(node, "game", key, text=label)
+
+
+def draw_game_selector(layout, context, node):
+    label = next((label for key, label in game_choices(context) if key == node.game_key), " ")
+    row = layout.row()
+    row.label(text=strings.LABEL_GAME)
+    row.context_pointer_set("sqex_texture_game_target", node)
+    row.menu(SQEX_MT_texture_games.bl_idname, text=label)
 
 
 def _number(key):
@@ -69,26 +108,26 @@ def game_set(node, number):
 def configuration(key, context=None):
     prefs = preferences(context)
     if prefs is None:
-        raise ValueError("The add-on preferences are unavailable.")
+        raise ValueError(strings.MESSAGE_THE_ADD_ON_PREFERENCES_ARE_UNAVAILABLE)
     if key.startswith("title:"):
         profile = next((profile for profile in SUPPORTED_PROFILES if "title:" + profile.key == key), None)
         if profile is None:
-            raise ValueError("This game profile no longer exists.")
+            raise ValueError(strings.MESSAGE_THIS_GAME_PROFILE_NO_LONGER_EXISTS)
         paths = profile.paths_from_preferences(prefs, bpy.path.abspath)
     else:
         custom = next((profile for profile in prefs.generic_unreal_profiles if "custom:" + profile.profile_id == key), None)
         if custom is None:
-            raise ValueError("This custom game profile no longer exists.")
+            raise ValueError(strings.MESSAGE_THIS_CUSTOM_GAME_PROFILE_NO_LONGER_EXISTS)
         profile = make_profile(custom.game_version)
         paths = GamePaths(bpy.path.abspath(custom.game_path) if custom.game_path else "",
                           bpy.path.abspath(prefs.oodle_dll) if prefs.oodle_dll else "",
                           bpy.path.abspath(normalize_optional_input(custom.usmap_path)) if normalize_optional_input(custom.usmap_path) else "",
                           custom.aes_key)
     if not paths.install_root or not Path(paths.install_root).is_dir():
-        raise ValueError("Configure this game's package folder in the add-on preferences.")
-    for label, path in (("Oodle library", paths.oodle_dll), ("Mappings file", paths.usmap_path)):
+        raise ValueError(strings.MESSAGE_CONFIGURE_THIS_GAME_S_PACKAGE_FOLDER_IN_THE_ADD_ON_PREFERENCES)
+    for label, path in ((strings.LABEL_OODLE_LIBRARY, paths.oodle_dll), (strings.LABEL_MAPPINGS_FILE, paths.usmap_path)):
         if path and not Path(path).is_file():
-            raise ValueError(f"The configured {label.lower()} does not exist. Check the add-on preferences.")
+            raise ValueError(strings.MESSAGE_THE_CONFIGURED_DOES_NOT_EXIST_CHECK_THE_ADD_ON_PREFERENCES.format(value=(label.lower())))
     return profile, paths
 
 
@@ -116,7 +155,7 @@ class BrowserState:
     preview_key: str = ""
     preview_due: float = 0
     preview_icon: int = 0
-    preview_message: str = "Select a texture to preview"
+    preview_message: str = strings.MESSAGE_SELECT_A_TEXTURE_TO_PREVIEW
     previews: object = None
     preview_cache: OrderedDict = field(default_factory=OrderedDict)
     touched: float = 0
@@ -132,7 +171,7 @@ class BrowserState:
         self.preview_cache.clear()
         self.preview_icon = 0
         self.preview_due = time.monotonic() + 0.2
-        self.preview_message = "Loading preview…" if self.preview_key else "Select a texture to preview"
+        self.preview_message = strings.MESSAGE_LOADING_PREVIEW if self.preview_key else strings.MESSAGE_SELECT_A_TEXTURE_TO_PREVIEW
         if self.session is not None:
             self.session.close()
             self.session = None
@@ -197,7 +236,7 @@ def browse_changed(node, _context):
     current.browse_due = time.monotonic() + 0.15
     current.preview_key = ""
     current.preview_icon = 0
-    current.preview_message = "Select a texture to preview"
+    current.preview_message = strings.MESSAGE_SELECT_A_TEXTURE_TO_PREVIEW
     schedule()
 
 
@@ -226,13 +265,13 @@ def highlight_changed(node, _context):
         return
     current.preview_key = ""
     current.preview_icon = 0
-    current.preview_message = "Select a texture to preview"
+    current.preview_message = strings.MESSAGE_SELECT_A_TEXTURE_TO_PREVIEW
     if 0 <= node.active_index < len(node.browser_entries):
         entry = node.browser_entries[node.active_index]
         if not entry.is_directory:
             current.preview_key = entry.object_path
             current.preview_due = time.monotonic() + 0.2
-            current.preview_message = "Loading preview…"
+            current.preview_message = strings.MESSAGE_LOADING_PREVIEW
             if entry.object_path in current.preview_cache:
                 current.preview_icon = current.preview_cache[entry.object_path][0]
                 current.preview_cache.move_to_end(entry.object_path)
@@ -278,7 +317,7 @@ def _populate(current, payload):
 def _preview_result(current, key, payload):
     if payload.get("status") == "unavailable":
         if key == current.preview_key:
-            current.preview_message = payload.get("reason", "No stored image pixels")
+            current.preview_message = strings.localize_bridge_message(payload.get("reason")) or strings.MESSAGE_NO_STORED_IMAGE_PIXELS
         return
     if key != current.preview_key:
         current.session.remove_image(payload)
@@ -312,7 +351,7 @@ def _advance(current):
         node.game_key = NONE
         node.image = None
         node.browser_entries.clear()
-        node.browser_message = "The game profile was removed. Choose another game."
+        node.browser_message = strings.MESSAGE_THE_GAME_PROFILE_WAS_REMOVED_CHOOSE_ANOTHER_GAME
         current.close()
         return
     if current.session is None:
@@ -329,7 +368,7 @@ def _advance(current):
         current.session = TextureBrowserSession(profile, paths, cache_root())
         current.signature = configuration_signature(profile, paths)
         current.indexed = False
-        current.message = "Mounting game packages…"
+        current.message = strings.MESSAGE_MOUNTING_GAME_PACKAGES
         prefs = preferences()
         if prefs:
             prefs.texture_browser_last_game = node.game_key
@@ -344,9 +383,9 @@ def _advance(current):
         elif not response.get("ok"):
             if kind == "preview":
                 if tag[1] == current.preview_key:
-                    current.preview_message = response.get("error", "Preview unavailable")
+                    current.preview_message = strings.localize_bridge_message(response.get("error")) or strings.MESSAGE_PREVIEW_UNAVAILABLE
             else:
-                raise RuntimeError(response.get("error", "The texture browser request failed."))
+                raise RuntimeError(strings.localize_bridge_message(response.get("error")) or strings.MESSAGE_THE_TEXTURE_BROWSER_REQUEST_FAILED)
         elif kind in {"index", "index_step"}:
             current.indexed = True
             current.indexing = not payload.get("complete", True)
@@ -354,10 +393,10 @@ def _advance(current):
                 current.browse_revision += 1
             current.count = payload["count"]
             skipped = payload.get("failures", 0)
-            current.message = (f"{current.count:,} textures · indexing {payload.get('scanned', 0):,} / {payload.get('total', 0):,}…"
-                               if current.indexing else f"{current.count:,} textures")
+            current.message = (strings.MESSAGE_TEXTURES_INDEXING.format(count=(current.count), value=(payload.get('scanned', 0)), value_2=(payload.get('total', 0)))
+                               if current.indexing else strings.MESSAGE_TEXTURES.format(count=(current.count)))
             if skipped:
-                current.message += f" · {skipped:,} unreadable packages"
+                current.message += strings.MESSAGE_UNREADABLE_PACKAGES.format(skipped=(skipped))
         elif kind == "browse":
             if tag[1] == current.browse_revision:
                 _populate(current, payload)
@@ -372,15 +411,15 @@ def _advance(current):
         session.send(("index",), action="index", signature=session.signature,
                      cachePath=session.cache_path, force=current.force)
         current.force = False
-        current.message = "Indexing textures…"
+        current.message = strings.MESSAGE_INDEXING_TEXTURES
     elif current.batch is not None:
         # The modal import operator owns extraction, datablocks, and undo.
         return
     elif current.displayed_revision != current.browse_revision and now >= current.browse_due:
         session.send(("browse", current.browse_revision), action="browse", directory=node.directory,
-                     search=node.search, page=node.browser_page)
+                     search=node.search, page=node.browser_page, volumeOnly=node.bl_idname == LUT_NODE_TYPE)
     elif (current.preview_key and node.show_preview and now >= current.preview_due
-          and current.preview_key not in current.preview_cache and current.preview_message == "Loading preview…"):
+          and current.preview_key not in current.preview_cache and current.preview_message == strings.MESSAGE_LOADING_PREVIEW):
         key = current.preview_key
         entry = next((entry for entry in node.browser_entries if entry.object_path == key), None)
         if entry:
@@ -453,9 +492,9 @@ def draw_browser(layout, context, node, *, large=False):
     controls = layout.row(align=True)
     controls.enabled = current.batch is None
     _button(controls, "node.sqex_texture_browse", node, text="", icon="FILE_PARENT").directory = node.directory.rsplit("/", 1)[0] if "/" in node.directory else ""
-    controls.label(text=node.directory or "Package root")
+    controls.label(text=node.directory or strings.LABEL_PACKAGE_ROOT)
     _button(controls, "node.sqex_texture_refresh", node, text="", icon="FILE_REFRESH")
-    for index, line in enumerate(textwrap.wrap(current.message or "Loading texture browser…", width=90 if large else 42)):
+    for index, line in enumerate(textwrap.wrap(current.message or strings.MESSAGE_LOADING_TEXTURE_BROWSER, width=90 if large else 42)):
         layout.label(text=line, icon=("ERROR" if current.error else "PACKAGE") if index == 0 else "NONE")
     if current.error:
         return
@@ -466,19 +505,19 @@ def draw_browser(layout, context, node, *, large=False):
                           "active_index", rows=12 if large else 6)
     paging = browser.row(align=True)
     _button(paging, "node.sqex_texture_page", node, text="", icon="TRIA_LEFT").direction = -1
-    paging.label(text=f"Page {node.browser_page + 1} / {max(1, (current.total + 127) // 128)}")
+    paging.label(text=strings.LABEL_PAGE.format(value=(node.browser_page + 1), value_2=(max(1, (current.total + 127) // 128))))
     _button(paging, "node.sqex_texture_page", node, text="", icon="TRIA_RIGHT").direction = 1
     row = browser.row(align=True)
-    for mode, label in (("SELECT", "Select Visible"), ("INVERT", "Invert"), ("CLEAR", "Clear")):
+    for mode, label in (("SELECT", strings.LABEL_SELECT_VISIBLE), ("INVERT", strings.LABEL_INVERT), ("CLEAR", strings.LABEL_CLEAR)):
         _button(row, "node.sqex_texture_selection", node, text=label).mode = mode
-    browser.label(text=f"{len(current.selected):,} checked")
+    browser.label(text=strings.LABEL_CHECKED.format(count=(len(current.selected))))
     if 0 <= node.active_index < len(node.browser_entries):
         entry = node.browser_entries[node.active_index]
         if not entry.is_directory:
             browser.label(text=entry.display_name)
             browser.label(text=entry.texture_type)
     box = layout.box()
-    box.prop(node, "show_preview", text="Preview", icon="TRIA_DOWN" if node.show_preview else "TRIA_RIGHT", emboss=False)
+    box.prop(node, "show_preview", text=strings.LABEL_PREVIEW, icon="TRIA_DOWN" if node.show_preview else "TRIA_RIGHT", emboss=False)
     if node.show_preview:
         if current.preview_icon:
             box.template_icon(icon_value=current.preview_icon, scale=12 if large else 7)
@@ -487,13 +526,14 @@ def draw_browser(layout, context, node, *, large=False):
                 box.label(text=line)
     row = layout.row()
     row.enabled = current.indexed and current.batch is None and bool(selected_entries(node))
+    item_type = strings.LABEL_LUT_S if node.bl_idname == LUT_NODE_TYPE else strings.LABEL_TEXTURE_S
     _button(row, "node.sqex_load_unreal_textures", node,
-            text=f"Load {len(selected_entries(node))} Texture(s)", icon="IMPORT")
+            text=strings.LABEL_LOAD.format(count=(len(selected_entries(node))), item_type=(item_type)), icon="IMPORT")
 
 
 class SQEX_OT_texture_browse(bpy.types.Operator):
     bl_idname = "node.sqex_texture_browse"
-    bl_label = "Open Texture Folder"
+    bl_label = strings.LABEL_OPEN_TEXTURE_FOLDER
     bl_options = {"INTERNAL"}
     node_id: bpy.props.StringProperty()
     directory: bpy.props.StringProperty()
@@ -511,7 +551,7 @@ class SQEX_OT_texture_browse(bpy.types.Operator):
 
 class SQEX_OT_texture_page(bpy.types.Operator):
     bl_idname = "node.sqex_texture_page"
-    bl_label = "Change Texture Browser Page"
+    bl_label = strings.LABEL_CHANGE_TEXTURE_BROWSER_PAGE
     bl_options = {"INTERNAL"}
     node_id: bpy.props.StringProperty()
     direction: bpy.props.IntProperty()
@@ -527,10 +567,10 @@ class SQEX_OT_texture_page(bpy.types.Operator):
 
 class SQEX_OT_texture_selection(bpy.types.Operator):
     bl_idname = "node.sqex_texture_selection"
-    bl_label = "Change Texture Selection"
+    bl_label = strings.LABEL_CHANGE_TEXTURE_SELECTION
     bl_options = {"INTERNAL"}
     node_id: bpy.props.StringProperty()
-    mode: bpy.props.EnumProperty(items=(("SELECT", "Select Visible", ""), ("INVERT", "Invert", ""), ("CLEAR", "Clear", "")))
+    mode: bpy.props.EnumProperty(items=(("SELECT", strings.LABEL_SELECT_VISIBLE, ""), ("INVERT", strings.LABEL_INVERT, ""), ("CLEAR", strings.LABEL_CLEAR, "")))
 
     def execute(self, _context):
         node = find_node(self.node_id)
@@ -548,7 +588,7 @@ class SQEX_OT_texture_selection(bpy.types.Operator):
 
 class SQEX_OT_texture_refresh(bpy.types.Operator):
     bl_idname = "node.sqex_texture_refresh"
-    bl_label = "Refresh Texture Index"
+    bl_label = strings.LABEL_REFRESH_TEXTURE_INDEX
     bl_description = strings.TEXTURE_BROWSER_REFRESH
     bl_options = {"INTERNAL"}
     node_id: bpy.props.StringProperty()
@@ -570,7 +610,7 @@ class SQEX_OT_texture_refresh(bpy.types.Operator):
 
 class SQEX_OT_texture_popup(bpy.types.Operator):
     bl_idname = "node.sqex_texture_popup"
-    bl_label = "Unreal Engine Texture Browser"
+    bl_label = strings.LABEL_UNREAL_ENGINE_TEXTURE_BROWSER
     bl_description = strings.TEXTURE_BROWSER_POPUP
     node_id: bpy.props.StringProperty()
 
@@ -585,14 +625,14 @@ class SQEX_OT_texture_popup(bpy.types.Operator):
         if node is not None:
             row = self.layout.row()
             row.enabled = state(node).batch is None
-            row.prop(node, "game", text="Game")
+            draw_game_selector(row, context, node)
             if node.game_key != NONE:
                 draw_browser(self.layout, context, node, large=True)
 
 
 def _load_image(current, entry, info):
     if info.get("status") == "unavailable":
-        raise RuntimeError(info.get("reason", "This texture has no stored pixels."))
+        raise RuntimeError(strings.localize_bridge_message(info.get("reason")) or strings.MESSAGE_THIS_TEXTURE_HAS_NO_STORED_PIXELS)
     identity = (current.signature, entry["objectPath"].casefold())
     for image in bpy.data.images:
         if (image.get("ue_browser_source"), image.get("ue_virtual_path", "").casefold()) == identity:
@@ -610,7 +650,7 @@ def _load_image(current, entry, info):
 
 class SQEX_OT_load_unreal_textures(bpy.types.Operator):
     bl_idname = "node.sqex_load_unreal_textures"
-    bl_label = "Load Unreal Engine Textures"
+    bl_label = strings.LABEL_LOAD_UNREAL_ENGINE_TEXTURES
     bl_description = strings.TEXTURE_BROWSER_LOAD
     bl_options = {"REGISTER", "UNDO"}
     node_id: bpy.props.StringProperty(options={"HIDDEN"})
@@ -627,7 +667,7 @@ class SQEX_OT_load_unreal_textures(bpy.types.Operator):
         try:
             profile, paths = configuration(node.game_key)
             if configuration_signature(profile, paths) != current.signature:
-                raise ValueError("The game configuration changed. Refresh the texture browser before importing.")
+                raise ValueError(strings.MESSAGE_THE_GAME_CONFIGURATION_CHANGED_REFRESH_THE_TEXTURE_BROWSER_BEF)
         except ValueError as exc:
             self.report({"ERROR"}, str(exc))
             return {"CANCELLED"}
@@ -655,12 +695,16 @@ class SQEX_OT_load_unreal_textures(bpy.types.Operator):
             entry = batch["entries"][batch["next"] - 1]
             try:
                 if not response.get("ok"):
-                    raise RuntimeError(response.get("error", "Texture extraction failed"))
-                image = _load_image(current, entry, response["payload"])
+                    raise RuntimeError(strings.localize_bridge_message(response.get("error")) or strings.MESSAGE_TEXTURE_EXTRACTION_FAILED)
                 node = current.node
+                if node.bl_idname == LUT_NODE_TYPE:
+                    from .lut_node import load_volume_image
+                    image = load_volume_image(current, entry, response["payload"])
+                else:
+                    image = _load_image(current, entry, response["payload"])
                 target = node
                 if batch["loaded"]:
-                    target = node.id_data.nodes.new(NODE_TYPE)
+                    target = node.id_data.nodes.new(node.bl_idname)
                     target.game_key = node.game_key
                     target.browser_open = False
                     target.location = (node.location.x + 420 * ((batch["loaded"] + 2) // 3),
@@ -678,10 +722,11 @@ class SQEX_OT_load_unreal_textures(bpy.types.Operator):
             return True
         if current.session.pending is None:
             entry = batch["entries"][batch["next"]]
-            current.session.send(("texture",), action="texture", assetPath=entry["path"], objectPath=entry["objectPath"])
+            action = "volume" if current.node.bl_idname == LUT_NODE_TYPE else "texture"
+            current.session.send(("texture",), action=action, assetPath=entry["path"], objectPath=entry["objectPath"])
             batch["next"] += 1
             batch["waiting"] = True
-            current.message = f"Loading texture {batch['next']} / {len(batch['entries'])}…"
+            current.message = strings.MESSAGE_LOADING_TEXTURE.format(value=(batch['next']), count=(len(batch['entries'])))
         return False
 
     def _finish(self, context, current, *, cancelled=False):
@@ -694,13 +739,13 @@ class SQEX_OT_load_unreal_textures(bpy.types.Operator):
             current.close()
         loaded = batch["loaded"] if batch else 0
         failures = batch["failed"] if batch else []
-        current.message = f"Loaded {loaded} texture(s)" + (f" · {len(failures)} failed" if failures else "")
+        current.message = strings.MESSAGE_LOADED_TEXTURE_S.format(loaded=(loaded)) + (strings.MESSAGE_FAILED.format(count=(len(failures))) if failures else "")
         for failure in failures:
             self.report({"WARNING"}, failure)
         if current.error:
-            self.report({"ERROR"}, "The texture bridge stopped during import. Refresh the browser to retry.")
+            self.report({"ERROR"}, strings.MESSAGE_THE_TEXTURE_BRIDGE_STOPPED_DURING_IMPORT_REFRESH_THE_BROWSER_T)
         else:
-            self.report({"INFO"}, current.message + (" (cancelled)" if cancelled else ""))
+            self.report({"INFO"}, current.message + (strings.MESSAGE_CANCELLED if cancelled else ""))
         return {"FINISHED"} if loaded else {"CANCELLED"}
 
     def modal(self, context, event):
@@ -736,7 +781,7 @@ def restore_browsers(*_args):
         trees.extend(item.node_tree for item in datablocks if item.node_tree)
     for tree in trees:
         for node in tree.nodes:
-            if node.bl_idname == NODE_TYPE:
+            if node.bl_idname in {NODE_TYPE, LUT_NODE_TYPE}:
                 node.browser_entries.clear()
                 node.active_index = -1
                 node.browser_page = 0
@@ -772,11 +817,11 @@ def unregister():
 
 
 def draw_add_menu(self, _context):
-    op = self.layout.operator("node.add_node", text="Unreal Engine Texture", icon="IMAGE_DATA")
+    op = self.layout.operator("node.add_node", text=strings.LABEL_UNREAL_ENGINE_TEXTURE, icon="IMAGE_DATA")
     op.type = NODE_TYPE
     op.use_transform = True
 
 
-CLASSES = (SQEX_PG_texture_browser_entry, SQEX_UL_texture_browser, SQEX_OT_texture_browse,
+CLASSES = (SQEX_MT_texture_games, SQEX_PG_texture_browser_entry, SQEX_UL_texture_browser, SQEX_OT_texture_browse,
            SQEX_OT_texture_page, SQEX_OT_texture_selection, SQEX_OT_texture_refresh,
            SQEX_OT_texture_popup, SQEX_OT_load_unreal_textures)

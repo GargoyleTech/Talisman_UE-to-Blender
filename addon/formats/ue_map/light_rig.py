@@ -1,5 +1,7 @@
 """Live UE light controls and finite-source approximations using Blender lights."""
 
+from ...language import strings
+
 import math
 import json
 import bpy
@@ -308,7 +310,7 @@ def bake_static_light_parameters(light_objects):
             if _driver_key(curve) not in registry:
                 continue
             if not curve.driver.is_valid:
-                raise ValueError(f"Cannot bake invalid light driver: {owner.name} / {curve.data_path}")
+                raise ValueError(strings.MESSAGE_CANNOT_BAKE_INVALID_LIGHT_DRIVER.format(name=(owner.name), data_path=(curve.data_path)))
             value = evaluated.path_resolve(curve.data_path)
             array = hasattr(value, '__len__') and not isinstance(value, str)
             snapshots.append((owner, curve.data_path, curve.array_index,

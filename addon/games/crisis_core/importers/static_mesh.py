@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from ....language import strings
+
 import os
 
 import bpy
@@ -35,20 +37,20 @@ def _preferences(context):
 def _configured_paths(context):
     preferences = _preferences(context)
     if preferences is None:
-        raise RuntimeError("FF7R add-on preferences are unavailable.")
+        raise RuntimeError(strings.MESSAGE_FF7R_ADD_ON_PREFERENCES_ARE_UNAVAILABLE)
     paths = PROFILE.paths_from_preferences(preferences, bpy.path.abspath)
     if not paths.install_root or not os.path.isdir(paths.install_root):
-        raise FileNotFoundError("Set a valid CRISIS CORE REUNION install folder.")
+        raise FileNotFoundError(strings.MESSAGE_SET_A_VALID_CRISIS_CORE_REUNION_INSTALL_FOLDER)
     if not paths.usmap_path or not os.path.isfile(paths.usmap_path):
-        raise FileNotFoundError("Set a valid Crisis Core mapping file.")
+        raise FileNotFoundError(strings.MESSAGE_SET_A_VALID_CRISIS_CORE_MAPPING_FILE)
     if paths.oodle_dll and not os.path.isfile(paths.oodle_dll):
-        raise FileNotFoundError("The configured shared Oodle DLL does not exist.")
+        raise FileNotFoundError(strings.MESSAGE_THE_CONFIGURED_SHARED_OODLE_DLL_DOES_NOT_EXIST)
     return paths
 
 
 DEFINITION = shared_mesh.make_definition(
     PROFILE,
-    game_name="Crisis Core",
+    game_name=strings.LABEL_CRISIS_CORE,
     initial_directory="CCFF7R/Content",
     default_virtual_path=DEFAULT_STATIC_MESH_PATH,
     default_skeletal_mesh_path=DEFAULT_SKELETAL_MESH_PATH,
@@ -106,7 +108,7 @@ FF7R_CRISIS_CORE_OT_import_skeletal_mesh_game_packages = (
 FF7R_CRISIS_CORE_OT_import_umap_game_packages = make_umap_importer(
     class_name="FF7R_CRISIS_CORE_OT_import_umap_game_packages",
     bl_idname="import_scene.ff7r_crisis_core_umap_game_packages",
-    game_label="Crisis Core",
+    game_label=strings.LABEL_CRISIS_CORE,
     profile=PROFILE,
     configured_paths=_configured_paths,
     material_builder=materials.build_material,

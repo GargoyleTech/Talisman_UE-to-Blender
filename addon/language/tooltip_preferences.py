@@ -1,4 +1,5 @@
 """English hover tooltips. Edit text here; keep variable names stable."""
+PREFERENCES_PRUNE_MATERIAL_TEXTURES = ('Skip named textures excluded by readable shader maps. Keep uncertain references and import everything when shader metadata is unavailable. Applies to this profile only; reimport to apply changes')
 
 # Edit > Preferences > Add-ons > Talisman.
 # Game paths, generic CUE4Parse profiles, and PBR texture mappings.
@@ -47,7 +48,8 @@ PREFERENCES_PROFILE_GAME_VERSION = ('Engine version or game profile supported by
 # addon/ui/preferences.py (generic_unreal_profile_usmap_path)
 PREFERENCES_PROFILE_USMAP_PATH = ('Optional cooked property mappings; required for games using unversioned properties. n/a means this game does not need mappings and is treated as an empty field')
 # addon/ui/preferences.py (generic_unreal_profile_aes_key)
-PREFERENCES_PROFILE_AES_KEY = ("Optional hexadecimal AES key used to decrypt this game's packages. n/a means no key is needed and is treated as an empty field")
+_AES_KEY_INPUT_HINT = ('Enter 64 hexadecimal digits with or without 0x. Surrounding whitespace and characters after the key are ignored')
+PREFERENCES_PROFILE_AES_KEY = ("Optional AES key used to decrypt this game's packages. n/a means no key is needed and is treated as an empty field. " + _AES_KEY_INPUT_HINT)
 PREFERENCES_TEST_GENERIC_PROFILE = ('Search the selected folder for a readable skeletal mesh and check AES encryption and .usmap mappings; imports no objects. Click again to cancel a running test')
 PREFERENCES_GENERATE_REBIRTH_TEXTURE_HASHES = ('Generate an optional texture hash lookup from your Rebirth game files for loose Massive Environment imports. Saves in Blender user data and survives add-on updates. Scans package headers without extracting textures; may take several minutes. Click again to cancel')
 PREFERENCES_RESET_GENERIC_PROFILE = ('Restore this profile to the current shipped template, including its name, game version, mappings, AES key and material mappings. Clears the game folder and any entered key, and cancels the profile test')
@@ -82,11 +84,21 @@ PREFERENCES_REMAKE_INSTALL_ROOT = ('FINAL FANTASY VII REMAKE INTERGRADE installa
 # addon/ui/preferences.py (SQEX_ImportPreferences_remake_usmap_path)
 PREFERENCES_REMAKE_USMAP_PATH = ("UE 4.18 mapping used to deserialize Remake's unversioned cooked properties")
 # addon/ui/preferences.py (SQEX_ImportPreferences_remake_aes_key)
-PREFERENCES_REMAKE_AES_KEY = ('AES key used to decrypt FINAL FANTASY VII REMAKE INTERGRADE packages')
+PREFERENCES_REMAKE_AES_KEY = ('AES key used to decrypt FINAL FANTASY VII REMAKE INTERGRADE packages. ' + _AES_KEY_INPUT_HINT)
 # addon/ui/preferences.py (SQEX_ImportPreferences_rebirth_install_root)
 PREFERENCES_REBIRTH_INSTALL_ROOT = ('FINAL FANTASY VII REBIRTH installation containing End/Content/Paks')
 # addon/ui/preferences.py (SQEX_ImportPreferences_rebirth_usmap_path)
 PREFERENCES_REBIRTH_USMAP_PATH = ('UE 4.26 .usmap used by CUE4Parse to deserialize Rebirth packages')
+PREFERENCES_REBIRTH_IMPORT_AUTO_GEN_COLLISION = (
+    'Include AutoGenCollision maps in the Rebirth map browser and streaming-level '
+    'imports. Import collision when Import models is enabled'
+)
+PREFERENCES_REBIRTH_IMPORT_COLLISION_GEOMETRY = (
+    'Decode native Rebirth collision heightfields, triangle meshes and convex '
+    'hulls as editable wireframe meshes, preserving heightfield holes. Unsupported '
+    'data falls back to labeled BodySetup bounds. Disable to import only BodySetup '
+    'cube bounds; these cubes are previews, not the collision surface'
+)
 # addon/ui/preferences.py (SQEX_ImportPreferences_rebirth_import_all_material_switches)
 PREFERENCES_REBIRTH_IMPORT_ALL_MATERIAL_SWITCHES = (
     'Keep every supported switch on imported Rebirth surface, eye and hair materials. '
@@ -106,11 +118,11 @@ PREFERENCES_CRISIS_CORE_USMAP_PATH = ('UE 4.27 .usmap used by CUE4Parse to deser
 # addon/ui/preferences.py (SQEX_ImportPreferences_kingdom_hearts_iii_install_root)
 PREFERENCES_KINGDOM_HEARTS_III_INSTALL_ROOT = ('Steam folder containing KINGDOM HEARTS III/Content/Paks')
 # addon/ui/preferences.py (SQEX_ImportPreferences_kingdom_hearts_iii_aes_key)
-PREFERENCES_KINGDOM_HEARTS_III_AES_KEY = ('AES key required to decrypt Kingdom Hearts III package files')
+PREFERENCES_KINGDOM_HEARTS_III_AES_KEY = ('AES key required to decrypt Kingdom Hearts III package files. ' + _AES_KEY_INPUT_HINT)
 # addon/ui/preferences.py (SQEX_ImportPreferences_kingdom_hearts_0_2_install_root)
 PREFERENCES_KINGDOM_HEARTS_0_2_INSTALL_ROOT = ('KINGDOM HEARTS 0.2 Birth by Sleep folder containing Content/Paks')
 # addon/ui/preferences.py (SQEX_ImportPreferences_kingdom_hearts_0_2_aes_key)
-PREFERENCES_KINGDOM_HEARTS_0_2_AES_KEY = ('AES key required to decrypt Kingdom Hearts 0.2 package files')
+PREFERENCES_KINGDOM_HEARTS_0_2_AES_KEY = ('AES key required to decrypt Kingdom Hearts 0.2 package files. ' + _AES_KEY_INPUT_HINT)
 
 # -----------------------------------------------------------------------------
 # Default import options

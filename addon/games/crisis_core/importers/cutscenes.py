@@ -16,7 +16,7 @@ from . import static_mesh
 
 
 _CUTSCENE_BROWSER = package_browser.make_state(
-    "Crisis Core LevelSequence assets",
+    strings.LABEL_CRISIS_CORE_LEVELSEQUENCE_ASSETS,
     initial_directory="CCFF7R/Content/Fair/Camera/Event",
     file_icon="CAMERA_DATA",
 )
@@ -77,7 +77,7 @@ def refresh_cutscene_index(context, *, force=False):
 
 class FF7R_CRISIS_CORE_OT_import_cutscene_game_packages(SQEX_LoggedOperator):
     bl_idname = "import_scene.ff7r_crisis_core_cutscene_game_packages"
-    bl_label = "Cutscene from Crisis Core Packages"
+    bl_label = strings.LABEL_CUTSCENE_FROM_CRISIS_CORE_PACKAGES
     bl_description = strings.GENERIC_SEQUENCE_DESCRIPTION
     bl_options = {"REGISTER", "UNDO"}
 
@@ -94,19 +94,19 @@ class FF7R_CRISIS_CORE_OT_import_cutscene_game_packages(SQEX_LoggedOperator):
         try:
             paths = refresh_cutscene_index(context)
             if not paths:
-                raise ValueError("No Crisis Core LevelSequence assets were found.")
+                raise ValueError(strings.MESSAGE_NO_CRISIS_CORE_LEVELSEQUENCE_ASSETS_WERE_FOUND)
             package_browser.activate(context, _CUTSCENE_BROWSER, paths, dialog_operator=self.bl_idname)
         except Exception as exc:
-            report(self, {"ERROR"}, f"Crisis Core cutscene index failed: {exc}")
+            report(self, {"ERROR"}, strings.MESSAGE_CRISIS_CORE_CUTSCENE_INDEX_FAILED.format(exc=(exc)))
             return {"CANCELLED"}
         return context.window_manager.invoke_props_dialog(self, width=1050)
 
     def draw(self, context):
         layout = self.layout
         package_browser.draw(layout, context, _CUTSCENE_BROWSER, rows=9)
-        layout.label(text=f"{len(_CUTSCENES):,} Crisis Core sequences indexed", icon="PACKAGE")
+        layout.label(text=strings.LABEL_CRISIS_CORE_SEQUENCES_INDEXED.format(count=(len(_CUTSCENES))), icon="PACKAGE")
         layout.prop(self, "virtual_path")
-        layout.label(text="Select a master sequence to include nested shots. Multiple selections create separate scenes.", icon="SCENE_DATA")
+        layout.label(text=strings.LABEL_SELECT_A_MASTER_SEQUENCE_TO_INCLUDE_NESTED_SHOTS_MULTIPLE_SELE, icon="SCENE_DATA")
         row = layout.row()
         row.prop(self, "start_frame")
         row.prop(self, "scale_factor")
@@ -115,7 +115,7 @@ class FF7R_CRISIS_CORE_OT_import_cutscene_game_packages(SQEX_LoggedOperator):
             row.prop(self, key)
         for key in ("load_missing", "replace_existing", "set_frame_range"):
             layout.prop(self, key)
-        layout.label(text="Unsupported events, audio and effects are recorded in the sequence report.", icon="INFO")
+        layout.label(text=strings.LABEL_UNSUPPORTED_EVENTS_AUDIO_AND_EFFECTS_ARE_RECORDED_IN_THE_SEQUE, icon="INFO")
 
     def execute(self, context):
         try:
@@ -126,16 +126,16 @@ class FF7R_CRISIS_CORE_OT_import_cutscene_game_packages(SQEX_LoggedOperator):
                 _CUTSCENE_BROWSER["paths"] = list(refresh_cutscene_index(context))
                 selected = package_browser.selected_paths(context, _CUTSCENE_BROWSER)
             if not selected:
-                raise ValueError("Select at least one Crisis Core LevelSequence.")
+                raise ValueError(strings.MESSAGE_SELECT_AT_LEAST_ONE_CRISIS_CORE_LEVELSEQUENCE)
             overrides = json.loads(self.binding_overrides or "{}")
             if not isinstance(overrides, dict) or any(not isinstance(k, str) or not isinstance(v, str) for k, v in overrides.items()):
-                raise ValueError("Binding overrides must map binding IDs to scene object names.")
+                raise ValueError(strings.MESSAGE_BINDING_OVERRIDES_MUST_MAP_BINDING_IDS_TO_SCENE_OBJECT_NAMES)
             if len(selected) > 1 and overrides:
-                raise ValueError("Explicit binding overrides require a single selected LevelSequence.")
+                raise ValueError(strings.MESSAGE_EXPLICIT_BINDING_OVERRIDES_REQUIRE_A_SINGLE_SELECTED_LEVELSEQU)
             with CrisisCoreSequenceSession(paths) as mounted:
                 return sequences.import_selected_sequences(self, context, mounted, selected, overrides)
         except Exception as exc:
-            report(self, {"ERROR"}, f"Crisis Core cutscene import failed: {exc}")
+            report(self, {"ERROR"}, strings.MESSAGE_CRISIS_CORE_CUTSCENE_IMPORT_FAILED.format(exc=(exc)))
             return {"CANCELLED"}
 
 

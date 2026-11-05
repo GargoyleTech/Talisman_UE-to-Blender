@@ -20,9 +20,10 @@ internal static class TextureBrowser
     internal sealed record Entry(string Path, string ObjectPath, string Name, string TextureType);
     private sealed record ScanProgress(int Count, int Scanned, int Total, bool Complete, int Failures = 0, int Registries = 0);
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
-    private const int Schema = 1;
+    private const int Schema = 2;
 
-    private static bool IsTexture(string type) => type.Split('.').Last().StartsWith("Texture", StringComparison.OrdinalIgnoreCase);
+    private static bool IsTexture(string type) => type.Split('.').Last().StartsWith("Texture", StringComparison.OrdinalIgnoreCase)
+        || type.Split('.').Last().Equals("VolumeTexture", StringComparison.OrdinalIgnoreCase);
 
     public static string ResolveObjectPath(DefaultFileProvider provider, IPackage package, string assetPath, string objectPath)
     {
@@ -120,7 +121,12 @@ internal static class TextureBrowser
         // Registries can be partial (DLC/mods, embedded exports). Scan packages
         // absent from them using class/name metadata, never texture pixels.
         var paths = provider.Files.Keys.Where(path => path.EndsWith(".umap", StringComparison.OrdinalIgnoreCase) ||
-            path.EndsWith(".uasset", StringComparison.OrdinalIgnoreCase) && !indexedPackages.Contains(path)).ToArray();
+            path.EndsWith(".uasset", StringComparison.OrdinalIgnoreCase) && !indexedPackages.Contains(path))
+            // Surface conventional volume/LUT asset names early while keeping
+            // the full metadata scan for arbitrarily named volumes.
+            .OrderBy(path => Path.GetFileName(path).Contains("Volume", StringComparison.OrdinalIgnoreCase) ||
+                             Path.GetFileName(path).Contains("LUT", StringComparison.OrdinalIgnoreCase) ? 0 : 1)
+            .ToArray();
         yield return new ScanProgress(entries.Count, 0, paths.Length, false, failures, registries);
         for (var position = 0; position < paths.Length; position++)
         {
@@ -289,9 +295,12 @@ internal static class TextureBrowser
                     if (scan.Current.Complete) { scan.Dispose(); scan = null; }
                 }
                 else if (action == "browse")
-                    payload = Browse(entries.Values, root.GetProperty("directory").GetString() ?? "",
+                    payload = Browse(root.TryGetProperty("volumeOnly", out var volumeOnly) && volumeOnly.GetBoolean()
+                        ? entries.Values.Where(e => e.TextureType.Split('.').Last().Equals("VolumeTexture", StringComparison.OrdinalIgnoreCase))
+                        : entries.Values.Where(e => !e.TextureType.Split('.').Last().Equals("VolumeTexture", StringComparison.OrdinalIgnoreCase)),
+                        root.GetProperty("directory").GetString() ?? "",
                         root.GetProperty("search").GetString() ?? "", root.GetProperty("page").GetInt32());
-                else if (action is "preview" or "texture")
+                else if (action is "preview" or "texture" or "volume")
                 {
                     var output = System.IO.Path.Combine(mailbox, "image-" + id + (action == "preview" ? ".png" : ".dds"));
                     var info = export(root, output);

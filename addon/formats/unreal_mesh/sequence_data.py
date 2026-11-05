@@ -1,5 +1,7 @@
 """Game-neutral, Blender-independent Sequencer graph, timing and curve readers."""
 
+from ...language import strings
+
 from bisect import bisect_right
 from dataclasses import dataclass
 from fractions import Fraction
@@ -41,7 +43,7 @@ def rate(item, default):
     numerator = number(item.get("Numerator"), default)
     denominator = number(item.get("Denominator"), 1)
     if numerator <= 0 or denominator <= 0:
-        raise ValueError("Invalid Sequencer rational frame rate.")
+        raise ValueError(strings.MESSAGE_INVALID_SEQUENCER_RATIONAL_FRAME_RATE)
     return Fraction(str(numerator)) / Fraction(str(denominator))
 
 
@@ -113,19 +115,19 @@ class Sequence:
         self.warnings = payload.get("warnings") or []
         root = next((item for item in self.exports if item.get("Type") == "LevelSequence"), None)
         if root is None:
-            raise ValueError(f"Not a stock LevelSequence: {path}")
+            raise ValueError(strings.MESSAGE_NOT_A_STOCK_LEVELSEQUENCE.format(path=(path)))
         self.root = root
         self.package_path = root.get("Package") or asset_path(path)
         self.movie = self.resolve(root.get("Properties", {}).get("MovieScene")) or next(
             (item for item in self.exports if item.get("Type") == "MovieScene"), None)
         if self.movie is None:
-            raise ValueError(f"No MovieScene in {path}")
+            raise ValueError(strings.MESSAGE_NO_MOVIESCENE_IN.format(path=(path)))
         properties = self.movie.get("Properties") or {}
         self.tick_rate = rate(properties.get("TickResolution"), 1)
         self.display_rate = rate(properties.get("DisplayRate"), 30)
         self.playback = bounds(properties, (0, 0))
         if self.playback[1] <= self.playback[0]:
-            raise ValueError(f"No finite playback range in {path}")
+            raise ValueError(strings.MESSAGE_NO_FINITE_PLAYBACK_RANGE_IN.format(path=(path)))
         self.binding_refs = {}
         for entry in (root.get("Properties", {}).get("BindingReferences") or {}).get("BindingIdToReferences") or []:
             self.binding_refs[guid(entry.get("Key"))] = (entry.get("Value") or {}).get("References") or []
@@ -215,16 +217,16 @@ class Graph:
         if key not in self.cache:
             self.cache[key] = Sequence(path, self.loader(path))
             for warning in self.cache[key].warnings:
-                self.warn(f"{path}: {warning}")
+                self.warn(strings.MESSAGE_TEXT_DE988FB3.format(path=(path), warning=(warning)))
         return self.cache[key]
 
     def _expand(self, instance, visiting):
         identity = asset_path(instance.sequence.package_path).casefold()
         if identity in visiting:
-            self.warn(f"Cyclic subsequence skipped: {instance.sequence.path}")
+            self.warn(strings.MESSAGE_CYCLIC_SUBSEQUENCE_SKIPPED.format(path=(instance.sequence.path)))
             return
         if len(self.instances) >= self.max_instances:
-            self.warn(f"Subsequence instance limit ({self.max_instances}) reached.")
+            self.warn(strings.MESSAGE_SUBSEQUENCE_INSTANCE_LIMIT_REACHED.format(max_instances=(self.max_instances)))
             return
         self.instances.append(instance)
         sequence = instance.sequence
@@ -242,14 +244,14 @@ class Graph:
                     params = properties.get("Parameters") or {}
                     speed = number(params.get("TimeScale"), 1)
                     if speed <= 0:
-                        self.warn(f"Nonpositive subsequence time scale skipped: {path}")
+                        self.warn(strings.MESSAGE_NONPOSITIVE_SUBSEQUENCE_TIME_SCALE_SKIPPED.format(path=(path)))
                         continue
                     section_lower, _ = bounds(properties, sequence.playback)
                     loop_start = child.playback[0] + number(params.get("StartFrameOffset"))
                     start_tick = loop_start + number(params.get("FirstLoopStartFrameOffset"))
                     end_tick = child.playback[1] - number(params.get("EndFrameOffset"))
                     if end_tick <= loop_start:
-                        raise ValueError("Subsequence trims away its playback range.")
+                        raise ValueError(strings.MESSAGE_SUBSEQUENCE_TRIMS_AWAY_ITS_PLAYBACK_RANGE)
                     if params.get("bCanLoop"):
                         start_tick = loop_start + (start_tick-loop_start) % (end_tick-loop_start)
                     child_scale = instance.scale * sequence.tick_rate / child.tick_rate / Fraction(str(speed))
@@ -269,9 +271,9 @@ class Graph:
                             break
                         cursor, start_tick, loop = segment_end, loop_start, loop+1
                     if params.get("bCanLoop") and cursor < upper and (loop >= self.max_instances or len(self.instances) >= self.max_instances):
-                        self.warn(f"Subsequence loop/instance limit ({self.max_instances}) reached: {path}")
+                        self.warn(strings.MESSAGE_SUBSEQUENCE_LOOP_INSTANCE_LIMIT_REACHED.format(max_instances=(self.max_instances), path=(path)))
                 except Exception as exc:
-                    self.warn(f"Subsequence unavailable ({path}): {exc}")
+                    self.warn(strings.MESSAGE_SUBSEQUENCE_UNAVAILABLE.format(path=(path), exc=(exc)))
 
     def bindings(self):
         for instance in self.instances:

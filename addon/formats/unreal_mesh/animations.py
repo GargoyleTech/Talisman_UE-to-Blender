@@ -1,4 +1,4 @@
-"""Neutral AnimSequence loading, with no title-specific root or bone rules."""
+"""Neutral sequence and montage/composite loading, without title-specific bone rules."""
 
 from ...language import strings
 
@@ -14,7 +14,7 @@ from ...core.blender import animation as curves
 from . import importer, session
 
 
-_BROWSER = package_browser.make_state("compatible Unreal AnimSequence assets", file_icon="ARMATURE_DATA")
+_BROWSER = package_browser.make_state(strings.LABEL_COMPATIBLE_UNREAL_ANIMATION_ASSETS, file_icon="ARMATURE_DATA")
 _INDEX = {}
 
 
@@ -50,22 +50,22 @@ def import_animation_asset(armature, virtual_path, animation, *, start_frame=1.0
     No cross-skeleton retargeting or animation-blueprint evaluation is done.
     """
     if armature is None or armature.type != "ARMATURE":
-        raise ValueError("Select a generic imported armature first.")
+        raise ValueError(strings.MESSAGE_SELECT_A_GENERIC_IMPORTED_ARMATURE_FIRST)
     target_path = skeleton_path(armature)
     if not target_path or _identity(target_path) not in {
             _identity(animation.get("skeletonPath")), _identity(animation.get("linkedSkeletonPath"))}:
-        raise ValueError("This animation is not linked to the armature's source Skeleton.")
+        raise ValueError(strings.MESSAGE_THIS_ANIMATION_IS_NOT_LINKED_TO_THE_ARMATURE_S_SOURCE_SKELETON)
     factor = float(scale_factor if scale_factor is not None else source_property(armature, "ue_import_scale", 0.01))
     if not math.isfinite(factor) or factor <= 0:
-        raise ValueError("The model's import scale must be positive.")
+        raise ValueError(strings.MESSAGE_THE_MODEL_S_IMPORT_SCALE_MUST_BE_POSITIVE)
     bones = (animation.get("referenceSkeleton") or {}).get("bones") or []
     tracks = {track["boneName"]: track for track in animation.get("tracks") or []}
     if not bones or not any(name in armature.data.bones for name in tracks):
-        raise ValueError("No decoded animation tracks match this armature.")
+        raise ValueError(strings.MESSAGE_NO_DECODED_ANIMATION_TRACKS_MATCH_THIS_ARMATURE)
     count = max(1, int(animation.get("numFrames") or 1))
     fps = float(animation.get("framesPerSecond") or 30.0)
     if not math.isfinite(fps) or fps <= 0:
-        raise ValueError("The clip has an invalid sample rate.")
+        raise ValueError(strings.MESSAGE_THE_CLIP_HAS_AN_INVALID_SAMPLE_RATE)
     scene = scene or bpy.context.scene
     frame_scale = scene.render.fps / scene.render.fps_base / fps
     forward = (skeletons.Y_FORWARD_ROTATION if source_property(armature, skeletons.FACE_FORWARD_PROPERTY)
@@ -74,7 +74,7 @@ def import_animation_asset(armature, virtual_path, animation, *, start_frame=1.0
     for index, source in enumerate(bones):
         parent = int(source.get("parentIndex", -1))
         if parent < -1 or parent >= index:
-            raise ValueError("The animation Skeleton is not in parent-first order.")
+            raise ValueError(strings.MESSAGE_THE_ANIMATION_SKELETON_IS_NOT_IN_PARENT_FIRST_ORDER)
         translation = source.get("translation") or (0, 0, 0)
         rotation = source.get("rotation") or (0, 0, 0, 1)
         scale = source.get("scale") or (1, 1, 1)
@@ -96,7 +96,7 @@ def import_animation_asset(armature, virtual_path, animation, *, start_frame=1.0
     target_indices = {bone.name: index for index, (bone, *_) in targets.items()}
     for bone, *_ in targets.values():
         if bone.parent and bone.parent.name not in target_indices:
-            raise ValueError(f"Bone '{bone.name}' has a parent absent from the source Skeleton.")
+            raise ValueError(strings.MESSAGE_BONE_HAS_A_PARENT_ABSENT_FROM_THE_SOURCE_SKELETON.format(name=(bone.name)))
 
     for frame in range(count):
         globals_ = []
@@ -151,7 +151,7 @@ def import_animation_asset(armature, virtual_path, animation, *, start_frame=1.0
 def _key(context, operator):
     armature = context.active_object
     if armature is None or armature.type != "ARMATURE" or not skeleton_path(armature):
-        raise ValueError("Select an armature imported from a generic SkeletalMesh first.")
+        raise ValueError(strings.MESSAGE_SELECT_AN_ARMATURE_IMPORTED_FROM_A_GENERIC_SKELETALMESH_FIRST)
     return (session.source_id(importer._paths(context, operator, validate=False), importer._game_version(context, operator)),
             _identity(skeleton_path(armature)), operator.path_filter.strip())
 
@@ -167,7 +167,7 @@ def _config_properties():
 
 class SQEX_OT_index_generic_unreal_animation(SQEX_LoggedOperator):
     bl_idname = "wm.sqex_index_generic_unreal_animation"
-    bl_label = "Load / Refresh Compatible Animations"
+    bl_label = strings.LABEL_LOAD_REFRESH_COMPATIBLE_ANIMATIONS
     bl_options = {"INTERNAL"}
 
     def execute(self, context):
@@ -181,10 +181,10 @@ class SQEX_OT_index_generic_unreal_animation(SQEX_LoggedOperator):
             for warning in index.get("warnings") or []:
                 print(f"[Unreal animation WARNING] {warning}")
             report(self, {"WARNING"} if index.get("warnings") else {"INFO"},
-                   f"Found {len(index.get('paths') or []):,} compatible AnimSequence assets.")
+                   strings.MESSAGE_FOUND_COMPATIBLE_UNREAL_ANIMATION_ASSETS.format(count=(len(index.get('paths') or []))))
             return {"FINISHED"}
         except Exception as exc:
-            report(self, {"ERROR"}, f"Animation indexing failed: {exc}")
+            report(self, {"ERROR"}, strings.MESSAGE_ANIMATION_INDEXING_FAILED.format(exc=(exc)))
             return {"CANCELLED"}
 
 
@@ -193,15 +193,17 @@ SQEX_OT_index_generic_unreal_animation.__annotations__ = _config_properties()
 
 class SQEX_OT_import_generic_unreal_animation(SQEX_LoggedOperator):
     bl_idname = "object.sqex_import_generic_unreal_animation"
-    bl_label = "Import Generic Unreal Animations"
+    bl_label = strings.LABEL_IMPORT_GENERIC_UNREAL_ANIMATIONS
     bl_description = strings.GENERIC_ANIMATION_DESCRIPTION
     bl_options = {"REGISTER", "UNDO"}
 
-    virtual_path: bpy.props.StringProperty(name="Animation Package", description=strings.GENERIC_PACKAGE_PATH)
-    start_frame: bpy.props.IntProperty(name="Start Frame", default=1)
-    replace_current_action: bpy.props.BoolProperty(name="Set as Active Action", default=True)
-    use_fake_user: bpy.props.BoolProperty(name="Keep Unused Actions", default=True)
-    scale_factor: bpy.props.FloatProperty(name="Model Import Scale", default=0.01, min=0.000001,
+    virtual_path: bpy.props.StringProperty(name=strings.LABEL_ANIMATION_PACKAGE, description=strings.GENERIC_PACKAGE_PATH)
+    start_frame: bpy.props.IntProperty(name=strings.LABEL_START_FRAME, default=1)
+    replace_current_action: bpy.props.BoolProperty(name=strings.LABEL_SET_AS_ACTIVE_ACTION, default=True)
+    use_fake_user: bpy.props.BoolProperty(name=strings.LABEL_KEEP_UNUSED_ACTIONS, default=True)
+    montage_slot: bpy.props.StringProperty(name=strings.LABEL_MONTAGE_SLOT,
+        description=strings.GENERIC_ANIMATION_MONTAGE_SLOT, default="")
+    scale_factor: bpy.props.FloatProperty(name=strings.LABEL_MODEL_IMPORT_SCALE, default=0.01, min=0.000001,
         description=strings.GENERIC_ANIMATION_SCALE_FACTOR)
 
     @classmethod
@@ -233,16 +235,16 @@ class SQEX_OT_import_generic_unreal_animation(SQEX_LoggedOperator):
 
     def draw(self, context):
         layout = self.layout
-        layout.prop(self, "cue4parse_profile")
-        layout.label(text="Game paths, mappings and keys are shared with the generic model importer.", icon="PREFERENCES")
+        importer._draw_profile_selector(layout, context, self)
+        layout.label(text=strings.LABEL_GAME_PATHS_MAPPINGS_AND_KEYS_ARE_SHARED_WITH_THE_GENERIC_MODEL, icon="PREFERENCES")
         layout.prop(self, "path_filter")
         refresh = layout.operator(SQEX_OT_index_generic_unreal_animation.bl_idname, icon="FILE_REFRESH")
         refresh.cue4parse_profile, refresh.path_filter = self.cue4parse_profile, self.path_filter
         package_browser.draw(layout, context, _BROWSER, rows=9)
         layout.prop(self, "virtual_path")
-        for name in ("start_frame", "scale_factor", "replace_current_action", "use_fake_user"):
+        for name in ("start_frame", "scale_factor", "replace_current_action", "use_fake_user", "montage_slot"):
             layout.prop(self, name)
-        layout.label(text="Bone animation only; no montages, morph curves, notifies or Blueprint logic.", icon="INFO")
+        layout.label(text=strings.LABEL_ANIMATION_ASSEMBLY_LIMITS, icon="INFO")
 
     def execute(self, context):
         imported, failures = [], []
@@ -250,35 +252,40 @@ class SQEX_OT_import_generic_unreal_animation(SQEX_LoggedOperator):
             armature = context.active_object
             index = _INDEX.get(_key(context, self))
             if not self.virtual_path.strip() and index is None:
-                raise ValueError("Load the compatible animation list first.")
+                raise ValueError(strings.MESSAGE_LOAD_THE_COMPATIBLE_ANIMATION_LIST_FIRST)
             virtual_paths = ([self.virtual_path.strip()] if self.virtual_path.strip() else
                              package_browser.selected_paths(context, _BROWSER))
             if not virtual_paths:
-                raise ValueError("Select at least one animation.")
+                raise ValueError(strings.MESSAGE_SELECT_AT_LEAST_ONE_ANIMATION)
             if index is not None and not self.virtual_path.strip() and not set(virtual_paths) <= set(index.get("paths") or []):
-                raise ValueError("The browser selection no longer matches the selected game and Skeleton. Refresh the list.")
+                raise ValueError(strings.MESSAGE_THE_BROWSER_SELECTION_NO_LONGER_MATCHES_THE_SELECTED_GAME_AND)
             with session.GenericSession(importer._paths(context, self), importer._game_version(context, self)) as mounted:
                 for path in virtual_paths:
                     try:
                         animation = mounted.animation_asset(path)
-                        imported.append(import_animation_asset(armature, path, animation, scene=context.scene,
-                            start_frame=self.start_frame, scale_factor=self.scale_factor,
-                            replace_current_action=self.replace_current_action, use_fake_user=self.use_fake_user))
+                        options = dict(scene=context.scene, start_frame=self.start_frame, scale_factor=self.scale_factor,
+                                       replace_current_action=self.replace_current_action, use_fake_user=self.use_fake_user)
+                        if animation.get("kind") in {"AnimMontage", "AnimComposite"}:
+                            from .animation_assemblies import import_assembly
+                            imported.append(import_assembly(armature, path, animation, mounted,
+                                                           slot_name=self.montage_slot, **options))
+                        else:
+                            imported.append(import_animation_asset(armature, path, animation, **options))
                     except Exception as exc:
-                        failures.append(f"{path}: {exc}")
+                        failures.append(strings.MESSAGE_TEXT.format(path=(path), exc=(exc)))
                         print(f"[Unreal animation ERROR] {failures[-1]}")
             if not imported:
-                raise ValueError(failures[0] if failures else "No animations imported.")
+                raise ValueError(failures[0] if failures else strings.MESSAGE_NO_ANIMATIONS_IMPORTED)
             context.scene.frame_set(context.scene.frame_current)
             report(self, {"WARNING"} if failures else {"INFO"},
-                   f"Imported {len(imported):,} Actions, {sum(result[2] for result in imported):,} keys; {len(failures):,} failures.")
+                   strings.MESSAGE_IMPORTED_ACTIONS_KEYS_FAILURES.format(count=(len(imported)), value=(sum((result[2] for result in imported))), count_2=(len(failures))))
             self._save_last_import_settings(context)
             return {"FINISHED"}
         except Exception as exc:
-            report(self, {"ERROR"}, f"Unreal animation import failed: {exc}")
+            report(self, {"ERROR"}, strings.MESSAGE_UNREAL_ANIMATION_IMPORT_FAILED.format(exc=(exc)))
             return {"CANCELLED"}
 
 
 SQEX_OT_import_generic_unreal_animation.__annotations__.update(_config_properties())
-SQEX_OT_import_generic_unreal_animation._persisted_props = ("path_filter", "replace_current_action", "use_fake_user")
+SQEX_OT_import_generic_unreal_animation._persisted_props = ("path_filter", "replace_current_action", "use_fake_user", "montage_slot")
 CLASSES = (SQEX_OT_index_generic_unreal_animation, SQEX_OT_import_generic_unreal_animation)

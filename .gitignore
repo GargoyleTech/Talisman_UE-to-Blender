@@ -40,3 +40,4 @@ bridge/*.py
 AGENTS.md
 *.log
 !bridge/*.py
+/experiments/

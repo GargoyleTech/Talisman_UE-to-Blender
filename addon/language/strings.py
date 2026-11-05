@@ -2,13 +2,16 @@
 
 Consumers import this module rather than individual definition files, keeping
 one stable entry point as labels, messages, and other text move here.
-Current definitions are English hover tooltips. See README.md.
+Definitions include English labels, messages, and tooltips. See README.md.
 """
 
 # Refresh text before consumers rebuild their Blender properties on add-on reload.
 from importlib import import_module as _import_module, reload as _reload
 
 for _category in (
+    'bridge_messages',
+    'labels',
+    'messages',
     'tooltip_import',
     'tooltip_kinedriver',
     'tooltip_materials',
@@ -17,6 +20,46 @@ for _category in (
     'tooltip_texture_browser',
 ):
     _reload(_import_module(f".{_category}", __package__))
+
+from .labels import *  # Editable interface labels.
+from .tooltip_import import GENERIC_ANIMATION_MONTAGE_SLOT
+from .tooltip_import import MAP_DEFER_STREAMING_MAPS, MAP_IMPORT_HEIGHT_FOG
+from .tooltip_import import MAP_RELOAD_STREAMING_MAPS
+from .tooltip_preferences import PREFERENCES_PRUNE_MATERIAL_TEXTURES
+from .messages import *  # Editable messages and reports.
+from .bridge_messages import localize_bridge_message
+
+
+def index_source_label(source):
+    """Translate the display value without changing the index's stored state."""
+    return {
+        "memory": LABEL_INDEX_SOURCE_MEMORY,
+        "mounted packages": LABEL_INDEX_SOURCE_MOUNTED_PACKAGES,
+        "disk cache": LABEL_INDEX_SOURCE_DISK_CACHE,
+    }.get(source, source)
+
+
+def mesh_kind_label(kind):
+    return {
+        "STATIC": LABEL_MESH_KIND_STATIC,
+        "SKELETAL": LABEL_MESH_KIND_SKELETAL,
+    }.get(kind, kind.title())
+
+
+def light_unit_label(unit):
+    return {
+        "UNITLESS": LABEL_LIGHT_UNIT_UNITLESS,
+        "CANDELAS": LABEL_LIGHT_UNIT_CANDELAS,
+        "LUMENS": LABEL_LIGHT_UNIT_LUMENS,
+        "NITS": LABEL_LIGHT_UNIT_NITS,
+    }.get(unit, unit.title())
+
+
+def light_texture_status_label(status):
+    return {
+        "Loaded": LABEL_LIGHT_TEXTURE_LOADED,
+        "Texture unavailable; neutral emission": LABEL_LIGHT_TEXTURE_UNAVAILABLE,
+    }.get(status, status)
 
 from .tooltip_texture_browser import (
     TEXTURE_BROWSER_NODE, TEXTURE_BROWSER_NONE, TEXTURE_BROWSER_GAME,
@@ -300,6 +343,8 @@ from .tooltip_preferences import (
     PREFERENCES_REMAKE_AES_KEY,
     PREFERENCES_REBIRTH_INSTALL_ROOT,
     PREFERENCES_REBIRTH_USMAP_PATH,
+    PREFERENCES_REBIRTH_IMPORT_AUTO_GEN_COLLISION,
+    PREFERENCES_REBIRTH_IMPORT_COLLISION_GEOMETRY,
     PREFERENCES_REBIRTH_IMPORT_ALL_MATERIAL_SWITCHES,
     PREFERENCES_REBIRTH_REPLACE_EMPTY_IMAGE_TEXTURES,
     PREFERENCES_CRISIS_CORE_INSTALL_ROOT,

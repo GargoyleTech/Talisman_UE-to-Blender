@@ -87,6 +87,16 @@ internal static class BinaryGeometryExporter
                 streams["weightPairs"] = Descriptor("weightPairs", "<f4", count, 2);
                 result["skinInfluenceCount"] = count;
             }
+            foreach (var name in new[] { "collisionMaterialIndices", "collisionShapeIndices" })
+                if (mesh.GetValueOrDefault(name) is IEnumerable values)
+                {
+                    using var writer = Writer(pending, name);
+                    var count = 0;
+                    foreach (var value in values) { writer.Write(checked(Convert.ToInt32(value))); count++; }
+                    if (count != triangles) throw new InvalidDataException($"Mismatched {name} triangle count.");
+                    streams[name] = Descriptor(name, "<i4", triangles);
+                    result.Remove(name);
+                }
             foreach (var field in new[] { "positions", "normals", "tangents", "uvChannels", "colors", "indices", "weights" })
                 result.Remove(field);
             if (mesh.GetValueOrDefault("lods") is IEnumerable lods)

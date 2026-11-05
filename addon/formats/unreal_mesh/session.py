@@ -1,5 +1,7 @@
 """Generic gargoyle sessions with source-scoped packed images and diagnostics."""
 
+from ...language import strings
+
 import hashlib
 import json
 import os
@@ -33,14 +35,14 @@ def game_versions():
             encoding="utf-8", errors="replace", check=False,
         )
         if result.returncode:
-            raise RuntimeError(result.stderr.strip() or "The bundled bridge needs to be rebuilt for generic imports.")
+            raise RuntimeError(result.stderr.strip() or strings.MESSAGE_THE_BUNDLED_BRIDGE_NEEDS_TO_BE_REBUILT_FOR_GENERIC_IMPORTS)
         _CAPABILITIES = json.loads(result.stdout)["gameVersions"]
     return _CAPABILITIES
 
 
 def make_profile(version):
     return GameProfile(
-        key="generic_unreal", label="Generic Unreal", gargoyle_profile="generic:" + version,
+        key="generic_unreal", label=strings.LABEL_GENERIC_UNREAL, gargoyle_profile="generic:" + version,
         engine_label=version, package_relative_path=(), install_root_property="",
     )
 
@@ -76,7 +78,8 @@ def tag_armature(armature, mounted, payload, virtual_path, scale_factor):
 class GenericSession(PackageAssetSession):
     def __init__(self, paths: GamePaths, version: str, *, pbr_mapping=None, hidden_object_patterns=(),
                  max_texture_resolution=0, texture_mip_offset=0, import_textures=True,
-                 nanite_mode="AUTO", max_nanite_triangles=2_000_000, nanite_cache_mb=256):
+                 nanite_mode="AUTO", max_nanite_triangles=2_000_000, nanite_cache_mb=256,
+                 prune_material_textures=False):
         super().__init__(paths.install_root, paths.oodle_dll, paths.usmap_path,
                          profile=make_profile(version), aes_key=paths.aes_key,
                          max_texture_resolution=max_texture_resolution, texture_mip_offset=texture_mip_offset,
@@ -87,6 +90,9 @@ class GenericSession(PackageAssetSession):
         self.hidden_object_patterns = tuple(hidden_object_patterns)
         self.cache_namespace = source_id(paths, version, self.pbr_mapping)
         self.texture_namespace = self.cache_namespace
+        self.prune_material_textures = bool(prune_material_textures)
+        if self.prune_material_textures:
+            self.texture_namespace += ":shader-pruning-v1"
         if not import_textures:
             self.texture_namespace += ":no-textures"
         self._stderr_file = None
@@ -96,7 +102,7 @@ class GenericSession(PackageAssetSession):
         self.max_nanite_triangles = max(0, int(max_nanite_triangles))
         self.nanite_cache_mb = max(0, min(16384, int(nanite_cache_mb)))
         if self.nanite_mode not in {"AUTO", "NATIVE", "FALLBACK"}:
-            raise ValueError("Unknown Nanite geometry mode.")
+            raise ValueError(strings.MESSAGE_UNKNOWN_NANITE_GEOMETRY_MODE)
         self.geometry_namespace = hashlib.sha256(json.dumps([
             self.cache_namespace, self.nanite_mode, self.max_nanite_triangles,
         ]).encode()).hexdigest()
@@ -113,7 +119,7 @@ class GenericSession(PackageAssetSession):
                 "naniteCacheMiB": self.nanite_cache_mb, "geometryOutput": directory,
             }).get("staticMesh") or {}
             if self.nanite_mode != "FALLBACK" and payload.get("geometryMode") != self.nanite_mode:
-                raise RuntimeError("The bundled bridge does not support the requested Nanite mode. Rebuild or reinstall the matching add-on and bridge.")
+                raise RuntimeError(strings.MESSAGE_THE_BUNDLED_BRIDGE_DOES_NOT_SUPPORT_THE_REQUESTED_NANITE_MODE)
             payload = load_binary_geometry(payload, directory)
         if reason := payload.get("naniteFallbackReason"):
             self.nanite_fallbacks[asset_path] = reason
@@ -131,6 +137,8 @@ class GenericSession(PackageAssetSession):
         command = gargoyle_command(
             Path(__file__).resolve().parents[2], self.profile, self.paths, "-", operation="asset-server",
         )
+        if self.prune_material_textures:
+            command.append("--prune-material-textures")
         try:
             self.process = subprocess.Popen(
                 command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self._stderr_file,
@@ -140,7 +148,7 @@ class GenericSession(PackageAssetSession):
             if not self.mount_info.get("fileCount") or not self.mount_info.get("mountedVfsCount"):
                 self._stderr_file.seek(0)
                 detail = self._stderr_file.read().decode("utf-8", errors="replace").strip()
-                raise RuntimeError("No package containers were mounted. Check the folder, CUE4Parse profile, AES key, and compression library."
+                raise RuntimeError(strings.MESSAGE_NO_PACKAGE_CONTAINERS_WERE_MOUNTED_CHECK_THE_FOLDER_CUE4PARSE
                                    + ("\n" + detail if detail else ""))
         except Exception:
             self._stop_process()
@@ -182,7 +190,7 @@ class GenericSession(PackageAssetSession):
                     "action": "generic_material", "assetPath": asset_path, "objectPath": asset_path,
                 }).get("material") or {}
             except Exception as exc:
-                warning = f"Material references could not be read: {asset_path}: {exc}"
+                warning = strings.MESSAGE_MATERIAL_REFERENCES_COULD_NOT_BE_READ.format(asset_path=(asset_path), exc=(exc))
                 print(f"[Unreal material WARNING] {warning}")
                 self.failed_materials += 1
                 self.material_cache[key] = {"textures": [], "warnings": [warning]}
@@ -219,7 +227,7 @@ class GenericSession(PackageAssetSession):
                 info = response.get("dds") or {}
                 self.texture_info[key] = info
                 if info.get("status") == "unavailable":
-                    raise RuntimeError(info.get("reason") or "This texture has no stored image pixels.")
+                    raise RuntimeError(strings.localize_bridge_message(info.get("reason")) or strings.MESSAGE_THIS_TEXTURE_HAS_NO_STORED_IMAGE_PIXELS)
                 image = load_packed_image(info.get("output") or output, name, metadata={
                     "ue_source_id": self.cache_namespace,
                     "ue_virtual_path": game_path,
@@ -234,7 +242,7 @@ class GenericSession(PackageAssetSession):
                     "ue_texture_source_width": info.get("sourceWidth", info.get("width", 1)),
                     "ue_texture_source_height": info.get("sourceHeight", info.get("height", 1)),
                 }, color_space="sRGB" if info.get("srgb") else "Non-Color",
-                    max_resolution=self.max_texture_resolution, existing=existing)
+                    max_resolution=0 if info.get("textureLayout") == "CUBE_ATLAS" else self.max_texture_resolution, existing=existing)
                 # Unreal commonly stores a material mask in the color texture's
                 # alpha. Keep RGB independent instead of treating that mask as
                 # image coverage (which turns zero-alpha skin regions black).

@@ -1,5 +1,7 @@
 """Top-bar, object, pose, and armature menus."""
 
+from ..language import strings
+
 from bpy.types import Menu
 
 from ..core.package_utils import addon_package_name
@@ -40,7 +42,7 @@ def _game_install_path_is_configured(context, profile) -> bool:
 
 class TOPBAR_MT_file_import_ue_talisman(Menu):
     bl_idname = "TOPBAR_MT_file_import_ue_talisman"
-    bl_label = "Talisman (Unreal Engine)"
+    bl_label = strings.LABEL_TALISMAN_UNREAL_ENGINE
 
     def draw(self, _context):
         layout = self.layout
@@ -58,203 +60,205 @@ def _category_heading(layout, text):
 
 class TOPBAR_MT_file_import_ue_talisman_ff7r(Menu):
     bl_idname = "TOPBAR_MT_file_import_ue_talisman_ff7r"
-    bl_label = "FF7R"
+    bl_label = strings.LABEL_FF7R
 
     def draw(self, context):
         layout = self.layout
         layout.operator_context = "INVOKE_REGION_WIN"
 
-        _category_heading(layout, "Remake")
+        _category_heading(layout, strings.LABEL_REMAKE)
         remake_importers = layout.column()
         remake_importers.enabled = _game_install_path_is_configured(
             context, remake_profile.PROFILE
         )
         remake_importers.operator(
             remake_static_mesh.FF7R_REMAKE_OT_import_skeletal_mesh_game_packages.bl_idname,
-            text="Skeletal Mesh",
+            text=strings.LABEL_SKELETAL_MESH,
         )
         remake_importers.operator(
             remake_static_mesh.FF7R_REMAKE_OT_import_static_mesh_game_packages.bl_idname,
-            text="Static Mesh",
+            text=strings.LABEL_STATIC_MESH,
         )
         remake_importers.operator(
             remake_static_mesh.FF7R_REMAKE_OT_import_umap_game_packages.bl_idname,
-            text="UMAP",
+            text=strings.LABEL_UMAP,
         )
         remake_importers.operator(
             remake_cutscenes.FF7R_REMAKE_OT_import_cutscene_game_packages.bl_idname,
-            text="Cutscene",
+            text=strings.LABEL_CUTSCENE,
         )
         remake_importers.operator(
             remake_animations.FF7R_REMAKE_OT_apply_animation_game_packages.bl_idname,
-            text="Animation",
+            text=strings.LABEL_ANIMATION,
         )
         remake_importers.operator(
             remake_static_mesh.FF7R_REMAKE_OT_import_kdi_game_packages.bl_idname,
-            text="KineDriver",
+            text=strings.LABEL_KINEDRIVER,
         )
 
-        _category_heading(layout, "Rebirth")
+        _category_heading(layout, strings.LABEL_REBIRTH)
         rebirth_importers = layout.column()
         rebirth_importers.enabled = _game_install_path_is_configured(
             context, rebirth_profile.PROFILE
         )
         for operator, label in (
-            (game_packages.FF7R_REBIRTH_OT_import_skeletal_mesh_game_packages, "Skeletal Mesh"),
-            (game_packages.FF7R_REBIRTH_OT_import_static_mesh_game_packages, "Static Mesh"),
-            (game_packages.FF7R_REBIRTH_OT_import_mec_game_packages, "UMAP"),
-            (game_packages.FF7R_REBIRTH_OT_import_cutscene_game_packages, "Cutscene"),
-            (game_packages.FF7R_REBIRTH_OT_import_skeleton_game_packages, "Skeleton only"),
-            (animations.FF7R_REBIRTH_OT_apply_animation_game_packages, "Animation"),
-            (game_packages.FF7R_REBIRTH_OT_import_kdi_game_packages, "KineDriver"),
-            (rebirth_niagara.FF7R_REBIRTH_OT_import_niagara_game_packages, "Niagara (Mesh resources)"),
-            (game_packages.FF7R_REBIRTH_OT_import_nearby_mec_terrain, "Nearby UMAP terrain (Experimental)"),
+            (game_packages.FF7R_REBIRTH_OT_import_skeletal_mesh_game_packages, strings.LABEL_SKELETAL_MESH),
+            (game_packages.FF7R_REBIRTH_OT_import_static_mesh_game_packages, strings.LABEL_STATIC_MESH),
+            (game_packages.FF7R_REBIRTH_OT_import_mec_game_packages, strings.LABEL_UMAP),
+            (game_packages.FF7R_REBIRTH_OT_import_cutscene_game_packages, strings.LABEL_CUTSCENE),
+            (game_packages.FF7R_REBIRTH_OT_import_skeleton_game_packages, strings.LABEL_SKELETON_ONLY),
+            (animations.FF7R_REBIRTH_OT_apply_animation_game_packages, strings.LABEL_ANIMATION),
+            (game_packages.FF7R_REBIRTH_OT_import_kdi_game_packages, strings.LABEL_KINEDRIVER),
+            (rebirth_niagara.FF7R_REBIRTH_OT_import_niagara_game_packages, strings.LABEL_NIAGARA_MESH_RESOURCES),
+            (game_packages.FF7R_REBIRTH_OT_import_nearby_mec_terrain, strings.LABEL_NEARBY_UMAP_TERRAIN_EXPERIMENTAL),
         ):
             rebirth_importers.operator(operator.bl_idname, text=label)
 
         op = layout.operator(
             mec_importer.FF7R_REBIRTH_OT_import_mec_umap.bl_idname,
-            text="Massive Environment UMAP (Loose files)",
+            text=strings.LABEL_MASSIVE_ENVIRONMENT_UMAP_LOOSE_FILES,
         )
         op.filepath = ""
         layout.operator(
             kdi_drivers.KDI_OT_step2_scalar_drivers.bl_idname,
-            text="KineDriver JSON (Loose files)",
+            text=strings.LABEL_KINEDRIVER_JSON_LOOSE_FILES,
         )
 
-        _category_heading(layout, "Crisis Core")
+        _category_heading(layout, strings.LABEL_CRISIS_CORE)
         crisis_core_importers = layout.column()
         crisis_core_importers.enabled = _game_install_path_is_configured(
             context, crisis_core_profile.PROFILE
         )
         crisis_core_importers.operator(
             crisis_core_static_mesh.FF7R_CRISIS_CORE_OT_import_skeletal_mesh_game_packages.bl_idname,
-            text="Skeletal Mesh",
+            text=strings.LABEL_SKELETAL_MESH,
         )
         crisis_core_importers.operator(
             crisis_core_static_mesh.FF7R_CRISIS_CORE_OT_import_static_mesh_game_packages.bl_idname,
-            text="Static Mesh",
+            text=strings.LABEL_STATIC_MESH,
         )
         crisis_core_importers.operator(
             crisis_core_static_mesh.FF7R_CRISIS_CORE_OT_import_umap_game_packages.bl_idname,
-            text="UMAP",
+            text=strings.LABEL_UMAP,
         )
         crisis_core_importers.operator(
             crisis_core_cutscenes.FF7R_CRISIS_CORE_OT_import_cutscene_game_packages.bl_idname,
-            text="Cutscene",
+            text=strings.LABEL_CUTSCENE,
         )
         crisis_core_importers.operator(
             crisis_core_animations.FF7R_CRISIS_CORE_OT_import_animation_game_packages.bl_idname,
-            text="Animation",
+            text=strings.LABEL_ANIMATION,
         )
 
 
 class TOPBAR_MT_file_import_ue_talisman_kingdom_hearts(Menu):
     bl_idname = "TOPBAR_MT_file_import_ue_talisman_kingdom_hearts"
-    bl_label = "Kingdom Hearts"
+    bl_label = strings.LABEL_KINGDOM_HEARTS
 
     def draw(self, context):
         layout = self.layout
         layout.operator_context = "INVOKE_REGION_WIN"
 
-        _category_heading(layout, "Kingdom Hearts III")
+        _category_heading(layout, strings.LABEL_KINGDOM_HEARTS_III)
         kingdom_hearts_iii_importers = layout.column()
         kingdom_hearts_iii_importers.enabled = _game_install_path_is_configured(
             context, kingdom_hearts_iii_profile.PROFILE
         )
         kingdom_hearts_iii_importers.operator(
             kingdom_hearts_iii_static_mesh.SQEX_KH3_OT_import_skeletal_mesh_game_packages.bl_idname,
-            text="Skeletal Mesh",
+            text=strings.LABEL_SKELETAL_MESH,
         )
         kingdom_hearts_iii_importers.operator(
             kingdom_hearts_iii_static_mesh.SQEX_KH3_OT_import_static_mesh_game_packages.bl_idname,
-            text="Static Mesh",
+            text=strings.LABEL_STATIC_MESH,
         )
         kingdom_hearts_iii_importers.operator(
             kingdom_hearts_iii_static_mesh.SQEX_KH3_OT_import_umap_game_packages.bl_idname,
-            text="UMAP (Geometry)",
+            text=strings.LABEL_UMAP_GEOMETRY,
         )
         kingdom_hearts_iii_importers.operator(
             kingdom_hearts_iii_static_mesh.SQEX_KH3_OT_import_matinee_cutscene_game_packages.bl_idname,
-            text="Cutscene (Matinee)",
+            text=strings.LABEL_CUTSCENE_MATINEE,
         )
         kingdom_hearts_iii_importers.operator(
             kingdom_hearts_iii_static_mesh.SQEX_KH3_OT_import_animation_game_packages.bl_idname,
-            text="Animation",
+            text=strings.LABEL_ANIMATION,
         )
         kingdom_hearts_iii_importers.operator(
             kingdom_hearts_iii_static_mesh.SQEX_KH3_OT_import_kdi_game_packages.bl_idname,
-            text="KineDriver",
+            text=strings.LABEL_KINEDRIVER,
         )
 
-        _category_heading(layout, "Kingdom Hearts 0.2")
+        _category_heading(layout, strings.LABEL_KINGDOM_HEARTS_0_2)
         kingdom_hearts_0_2_importers = layout.column()
         kingdom_hearts_0_2_importers.enabled = _game_install_path_is_configured(
             context, kingdom_hearts_0_2_profile.PROFILE
         )
         kingdom_hearts_0_2_importers.operator(
             kingdom_hearts_0_2_static_mesh.SQEX_KH02_OT_import_skeletal_mesh_game_packages.bl_idname,
-            text="Skeletal Mesh",
+            text=strings.LABEL_SKELETAL_MESH,
         )
         kingdom_hearts_0_2_importers.operator(
             kingdom_hearts_0_2_static_mesh.SQEX_KH02_OT_import_static_mesh_game_packages.bl_idname,
-            text="Static Mesh",
+            text=strings.LABEL_STATIC_MESH,
         )
         kingdom_hearts_0_2_importers.operator(
             kingdom_hearts_0_2_static_mesh.SQEX_KH02_OT_import_umap_game_packages.bl_idname,
-            text="UMAP (Geometry)",
+            text=strings.LABEL_UMAP_GEOMETRY,
         )
         kingdom_hearts_0_2_importers.operator(
             kingdom_hearts_0_2_static_mesh.SQEX_KH02_OT_import_matinee_cutscene_game_packages.bl_idname,
-            text="Cutscene (Matinee)",
+            text=strings.LABEL_CUTSCENE_MATINEE,
         )
         kingdom_hearts_0_2_importers.operator(
             kingdom_hearts_0_2_static_mesh.SQEX_KH02_OT_import_animation_game_packages.bl_idname,
-            text="Animation",
+            text=strings.LABEL_ANIMATION,
         )
         kingdom_hearts_0_2_importers.operator(
             kingdom_hearts_0_2_static_mesh.SQEX_KH02_OT_import_kdi_game_packages.bl_idname,
-            text="KineDriver",
+            text=strings.LABEL_KINEDRIVER,
         )
 
 
 class TOPBAR_MT_file_import_ue_talisman_generic(Menu):
     bl_idname = "TOPBAR_MT_file_import_ue_talisman_generic"
-    bl_label = "Generic UE4"
+    bl_label = strings.LABEL_GENERIC_UE4
 
     def draw(self, _context):
         layout = self.layout
         layout.operator_context = "INVOKE_REGION_WIN"
         layout.operator(
             generic_unreal_importer.SQEX_OT_import_generic_unreal_skeletal_mesh.bl_idname,
-            text="Skeletal Mesh",
+            text=strings.LABEL_SKELETAL_MESH,
         )
         layout.operator(
             generic_unreal_importer.SQEX_OT_import_generic_unreal_static_mesh.bl_idname,
-            text="Static Mesh",
+            text=strings.LABEL_STATIC_MESH,
         )
         layout.operator(
-            generic_unreal_importer.SQEX_OT_import_generic_unreal_umap.bl_idname,
-            text="UMAP",
+            generic_unreal_importer.UE_OT_import_generic_unreal_umap.bl_idname,
+            text=strings.LABEL_UMAP,
         )
         layout.operator(
             generic_sequences.SQEX_OT_import_generic_unreal_sequence.bl_idname,
-            text="Cutscene (LevelSequence)",
+            text=strings.LABEL_CUTSCENE_LEVELSEQUENCE,
         )
         layout.operator(
             generic_unreal_animations.SQEX_OT_import_generic_unreal_animation.bl_idname,
-            text="Animation",
+            text=strings.LABEL_ANIMATION,
         )
 
 
 class OBJECT_MT_sqex_ue4_tools(Menu):
     bl_idname = "OBJECT_MT_sqex_ue4_tools"
-    bl_label = "Talisman"
+    bl_label = strings.LABEL_TALISMAN
 
     def draw(self, _context):
         from . import mouth_rig, ik_rig
+        from ..formats.ue_map.loading_regions import OBJECT_OT_load_talisman_map_regions
 
         layout = self.layout
+        layout.operator(OBJECT_OT_load_talisman_map_regions.bl_idname)
         layout.operator(operators.OBJECT_OT_add_rmi_surface_material.bl_idname)
         layout.separator()
         layout.operator(z_fighting.MESH_OT_find_opposite_faces.bl_idname)
@@ -269,7 +273,7 @@ class OBJECT_MT_sqex_ue4_tools(Menu):
 
 class ARMATURE_MT_sqex_ue4_tools(Menu):
     bl_idname = "ARMATURE_MT_sqex_ue4_tools"
-    bl_label = "Talisman"
+    bl_label = strings.LABEL_TALISMAN
 
     def draw(self, _context):
         self.layout.operator(operators.ARMATURE_OT_connect_parent_tail_to_bone.bl_idname)

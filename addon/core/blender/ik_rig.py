@@ -1,5 +1,7 @@
 """Optional two-bone limb IK, without changing imported bone rest transforms."""
 
+from ...language import strings
+
 import math
 
 import bpy
@@ -128,7 +130,7 @@ def generate_limb_ik(armature):
     selected = list(context.selected_objects)
     mode = active.mode if active else "OBJECT"
     if mode not in {"OBJECT", "POSE"}:
-        raise ValueError("Leave Edit Mode before generating IK controls.")
+        raise ValueError(strings.MESSAGE_LEAVE_EDIT_MODE_BEFORE_GENERATING_IK_CONTROLS)
     if active and mode != "OBJECT":
         bpy.ops.object.mode_set(mode="OBJECT")
     for obj in selected:

@@ -1,5 +1,7 @@
 """Nonblocking texture browser transport. No worker threads or Blender data access."""
 
+from ...language import strings
+
 import hashlib
 import json
 import os
@@ -38,11 +40,11 @@ class TextureBrowserSession:
     def poll(self):
         """Return a completed (tag, response), or None; never wait for pipe I/O."""
         if self.process is None or self.process.poll() is not None:
-            raise RuntimeError("The texture bridge stopped. Check the game folder, profile, mappings, AES key, and compression library, then refresh.")
+            raise RuntimeError(strings.MESSAGE_THE_TEXTURE_BRIDGE_STOPPED_CHECK_THE_GAME_FOLDER_PROFILE_MAPPI)
         if not self.ready:
             self.ready = (self.root / "ready.json").is_file()
             if not self.ready and time.monotonic() - self.started > 180:
-                raise RuntimeError("Mounting the game packages timed out. Check the game configuration, then refresh.")
+                raise RuntimeError(strings.MESSAGE_MOUNTING_THE_GAME_PACKAGES_TIMED_OUT_CHECK_THE_GAME_CONFIGURAT)
         if self.pending is None:
             return None
         serial, tag, started = self.pending
@@ -50,7 +52,7 @@ class TextureBrowserSession:
         if not path.is_file():
             timeout = 1200 if tag[0] == "index" else 180
             if time.monotonic() - started > timeout:
-                raise RuntimeError("The texture request timed out. Refresh to restart the browser.")
+                raise RuntimeError(strings.MESSAGE_THE_TEXTURE_REQUEST_TIMED_OUT_REFRESH_TO_RESTART_THE_BROWSER)
             return None
         response = json.loads(path.read_text(encoding="utf-8-sig"))
         path.unlink(missing_ok=True)
@@ -59,7 +61,7 @@ class TextureBrowserSession:
 
     def send(self, tag, **payload):
         if not self.ready or self.pending is not None:
-            raise RuntimeError("The texture bridge is busy.")
+            raise RuntimeError(strings.MESSAGE_THE_TEXTURE_BRIDGE_IS_BUSY)
         self.serial += 1
         path = self.root / f"request-{self.serial:08d}.json"
         temporary = path.with_suffix(".tmp")

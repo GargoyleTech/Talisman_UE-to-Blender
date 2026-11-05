@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from ...language import strings
+
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -57,13 +59,13 @@ class SharedSkinWeights:
 
     def bind_groups(self, obj):
         if obj.data != self.mesh or len(obj.data.vertices) != self.vertex_count:
-            raise ValueError("Shared skin weights belong to a different mesh or vertex layout.")
+            raise ValueError(strings.MESSAGE_SHARED_SKIN_WEIGHTS_BELONG_TO_A_DIFFERENT_MESH_OR_VERTEX_LAYOU)
         # New objects inherit the mesh's group layout on current Blender versions.
         # Also support versions where definitions must be recreated on each object;
         # deform indices must match every source group, including non-bone masks.
         existing = tuple(group.name for group in obj.vertex_groups)
         if existing != self.group_names[:len(existing)]:
-            raise ValueError("Shared skin-weight vertex-group indices have changed.")
+            raise ValueError(strings.MESSAGE_SHARED_SKIN_WEIGHT_VERTEX_GROUP_INDICES_HAVE_CHANGED)
         for name in self.group_names[len(existing):]:
             obj.vertex_groups.new(name=name)
 
@@ -148,13 +150,13 @@ def import_static_mesh_asset(
     indices = np.asarray(static_mesh.get("indices", []), dtype=np.int32)
     sections = static_mesh.get("sections") or []
     if positions.ndim != 2 or positions.shape[1] != 3 or not positions.size or indices.ndim != 1 or not indices.size or indices.size % 3:
-        raise ValueError("The package bridge returned incomplete static-mesh geometry.")
+        raise ValueError(strings.MESSAGE_THE_PACKAGE_BRIDGE_RETURNED_INCOMPLETE_STATIC_MESH_GEOMETRY)
     if normals.shape != positions.shape:
-        raise ValueError("The package bridge returned a mismatched normal stream.")
+        raise ValueError(strings.MESSAGE_THE_PACKAGE_BRIDGE_RETURNED_A_MISMATCHED_NORMAL_STREAM)
     if any(len(channel) != len(positions) for channel in uv_channels):
-        raise ValueError("The package bridge returned a mismatched UV stream.")
+        raise ValueError(strings.MESSAGE_THE_PACKAGE_BRIDGE_RETURNED_A_MISMATCHED_UV_STREAM)
     if indices.min() < 0 or indices.max() >= len(positions):
-        raise ValueError("The package bridge returned an out-of-range mesh index.")
+        raise ValueError(strings.MESSAGE_THE_PACKAGE_BRIDGE_RETURNED_AN_OUT_OF_RANGE_MESH_INDEX)
     vertex_count = len(positions)
 
     mesh_name = static_mesh.get("name") or Path(virtual_path).stem
@@ -201,7 +203,7 @@ def import_static_mesh_asset(
             uv_layer = mesh.uv_layers.new(name=layer_name)
             values = np.asarray(channel, dtype=np.float32)
             if values.shape != (vertex_count, 2):
-                raise ValueError("The package bridge returned an invalid UV stream.")
+                raise ValueError(strings.MESSAGE_THE_PACKAGE_BRIDGE_RETURNED_AN_INVALID_UV_STREAM)
             loop_uv = values[indices]
             loop_uv[:, 1] = 1.0 - loop_uv[:, 1]
             uv_layer.data.foreach_set("uv", loop_uv.ravel())
@@ -211,7 +213,7 @@ def import_static_mesh_asset(
             colors = np.array(colors, dtype=np.float32, copy=True)
             if colors.shape != (vertex_count, 4):
                 raise ValueError(
-                    "The package bridge returned a mismatched color stream."
+                    strings.MESSAGE_THE_PACKAGE_BRIDGE_RETURNED_A_MISMATCHED_COLOR_STREAM
                 )
             color_layer = mesh.color_attributes.new(
                 name="Color", type="BYTE_COLOR", domain="POINT"
@@ -223,7 +225,7 @@ def import_static_mesh_asset(
         if tangents.size:
             if tangents.shape != (vertex_count, 4):
                 raise ValueError(
-                    "The package bridge returned a mismatched tangent stream."
+                    strings.MESSAGE_THE_PACKAGE_BRIDGE_RETURNED_A_MISMATCHED_TANGENT_STREAM
                 )
             tangent_layer = mesh.attributes.new(
                 name="ff7r_tangent", type="FLOAT_VECTOR", domain="POINT"
@@ -313,7 +315,7 @@ def import_static_mesh_asset(
             mesh["ue_nanite_fallback_reason"] = static_mesh["naniteFallbackReason"]
 
         initialize_object = game_features and hooks and hooks.initialize_object
-        if _source_only and not initialize_object and offset_mode != OFFSET_FACES_MODIFIER:
+        if _source_only and not initialize_object and offset_mode != OFFSET_FACES_MODIFIER and not static_mesh.get("morphTargets"):
             return mesh
         obj = bpy.data.objects.new(mesh_name, mesh)
         if not _source_only:
@@ -323,6 +325,9 @@ def import_static_mesh_asset(
         obj["ff7r_render_data"] = static_mesh.get("renderData", "")
         obj["ff7r_static_mesh_lod"] = int(static_mesh.get("lodIndex", 0))
         obj["ue_geometry_source"] = mesh["ue_geometry_source"]
+        if "morphTargets" in static_mesh or static_mesh.get("morphWarnings"):
+            from .morph_targets import import_morph_targets
+            import_morph_targets(obj, static_mesh, scale_factor=scale_factor, face_y_forward=face_y_forward)
         if _select_object and not _source_only:
             for selected in context.selected_objects:
                 selected.select_set(False)
@@ -420,7 +425,7 @@ def bind_skeletal_mesh_object(
         bone_names = skeletal_mesh.get("boneNames") or []
         weights = skeletal_mesh.get("weights") or []
         if len(weights) != len(obj.data.vertices):
-            raise ValueError("The package bridge returned a mismatched skin-weight stream.")
+            raise ValueError(strings.MESSAGE_THE_PACKAGE_BRIDGE_RETURNED_A_MISMATCHED_SKIN_WEIGHT_STREAM)
 
         vertex_groups = {
             name: obj.vertex_groups.get(name) or obj.vertex_groups.new(name=name)
@@ -447,11 +452,11 @@ def bind_skeletal_mesh_object(
 
     if armature_obj is not None:
         if armature_obj.type != "ARMATURE":
-            raise ValueError("The selected binding object is not an armature.")
+            raise ValueError(strings.MESSAGE_THE_SELECTED_BINDING_OBJECT_IS_NOT_AN_ARMATURE)
         matching_bones = sum(name in armature_obj.data.bones for name in set(bone_names) if name)
         if not matching_bones:
             raise ValueError(
-                f"The selected armature has no bones matching '{obj.name}'."
+                strings.MESSAGE_THE_SELECTED_ARMATURE_HAS_NO_BONES_MATCHING.format(name=(obj.name))
             )
         modifier = obj.modifiers.new(name="Armature", type="ARMATURE")
         modifier.object = armature_obj

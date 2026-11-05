@@ -62,14 +62,14 @@ def _profile(armature):
     }
     left_x, right_x = (corners[n].dot(lateral) for n in (LEFT, RIGHT))
     if left_x - right_x < width * 0.1:
-        raise ValueError("Lip corners are too close to estimate a lip curve.")
+        raise ValueError(strings.MESSAGE_LIP_CORNERS_ARE_TOO_CLOSE_TO_ESTIMATE_A_LIP_CURVE)
     anchors = dict(corners)
     targets = {}
     for family, controls, names in (("U", UPPER, UPPER_LIPS), ("D", LOWER, jaw.LIPS)):
         center = points[f"C_{family}lip"]
         center_x = center.dot(lateral)
         if not right_x < center_x < left_x:
-            raise ValueError("Lip center is outside the mouth corners.")
+            raise ValueError(strings.MESSAGE_LIP_CENTER_IS_OUTSIDE_THE_MOUTH_CORNERS)
         anchors[controls[2]] = center
         for side, index, corner in (("R", 1, RIGHT), ("L", 3, LEFT)):
             position = (center + corners[corner]) * 0.5
@@ -95,7 +95,7 @@ def _profile(armature):
             targets[name] = [(LEFT if name.startswith("L_") else RIGHT, 1.0)]
     for name in targets:
         if bones[name].parent != bones[jaw.FACE] or bones[name].use_connect:
-            raise ValueError(f"Lip bone '{name}' is not an unconnected face-base child.")
+            raise ValueError(strings.MESSAGE_LIP_BONE_IS_NOT_AN_UNCONNECTED_FACE_BASE_CHILD.format(name=(name)))
     # Bring handles forward of the skin without changing their translation axes.
     anchors = {name: point + forward * width * 0.15 for name, point in anchors.items()}
     return anchors, targets, width, lateral, up
@@ -223,11 +223,11 @@ def remove_lip_rig(context, armature):
         return False
     manifest = json.loads(raw)
     if manifest.get("version") != 1 or armature.data.users != 1:
-        raise ValueError("Lip controls require a supported version and single-user armature data.")
+        raise ValueError(strings.MESSAGE_LIP_CONTROLS_REQUIRE_A_SUPPORTED_VERSION_AND_SINGLE_USER_ARMAT)
     for name in manifest["bones"]:
         bone = armature.data.bones.get(name)
         if bone and any(child.name not in manifest["bones"] for child in bone.children):
-            raise ValueError(f"'{name}' has additional children; detach them before removal.")
+            raise ValueError(strings.MESSAGE_HAS_ADDITIONAL_CHILDREN_DETACH_THEM_BEFORE_REMOVAL.format(name=(name)))
     with jaw._edit_context(context, armature):
         _remove_owned(armature, manifest)
         del armature[RIG_PROPERTY]
@@ -242,7 +242,7 @@ def generate_lip_rig(context, armature):
                 and all(armature.pose.bones.get(n) and armature.pose.bones[n].constraints.get(c)
                         for n, c in manifest["constraints"])):
             return len(manifest["hidden"])
-        raise ValueError("Existing lip controls are incomplete; remove mouth controls before rebuilding.")
+        raise ValueError(strings.MESSAGE_EXISTING_LIP_CONTROLS_ARE_INCOMPLETE_REMOVE_MOUTH_CONTROLS_BEF)
     profile = _profile(armature)
     if profile is None:
         return 0
@@ -250,13 +250,13 @@ def generate_lip_rig(context, armature):
     helpers = {name: f"SQEX_LipOffset_{name}" for name in targets}
     for name in CONTROLS + tuple(helpers.values()):
         if name in armature.data.bones:
-            raise ValueError(f"Reserved lip bone '{name}' already exists.")
+            raise ValueError(strings.MESSAGE_RESERVED_LIP_BONE_ALREADY_EXISTS.format(name=(name)))
     for name in targets:
         if armature.pose.bones[name].constraints.get(CONSTRAINT):
-            raise ValueError(f"Reserved lip constraint already exists on '{name}'.")
+            raise ValueError(strings.MESSAGE_RESERVED_LIP_CONSTRAINT_ALREADY_EXISTS_ON.format(name=(name)))
     for prop in PROPERTIES:
         if prop in armature.pose.bones[jaw.CONTROL]:
-            raise ValueError(f"Reserved property '{prop}' already exists on the jaw control.")
+            raise ValueError(strings.MESSAGE_RESERVED_PROPERTY_ALREADY_EXISTS_ON_THE_JAW_CONTROL.format(prop=(prop)))
     context.view_layer.update()
     incoming = {b.name: b.matrix.copy() for b in armature.pose.bones}
     manifest = {"version": 1, "bones": [], "constraints": [], "drivers": [],
@@ -335,7 +335,7 @@ def generate_lip_rig(context, armature):
                 result = armature.pose.bones[name].matrix
                 if ((result.translation-matrix.translation).length > width*1e-4
                         or max(abs(result[r][c]-matrix[r][c]) for r in range(3) for c in range(3)) > 1e-4):
-                    raise ValueError(f"Lip setup changed the incoming pose of '{name}'; setup was removed.")
+                    raise ValueError(strings.MESSAGE_LIP_SETUP_CHANGED_THE_INCOMING_POSE_OF_SETUP_WAS_REMOVED.format(name=(name)))
             armature[RIG_PROPERTY] = json.dumps(manifest)
         except Exception:
             if armature.mode != "OBJECT":

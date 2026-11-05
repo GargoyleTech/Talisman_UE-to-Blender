@@ -1,5 +1,7 @@
 """Read-only profile probes, polled on Blender's main thread without blocking UI."""
 
+from ...language import strings
+
 import hashlib
 import json
 from pathlib import Path
@@ -44,7 +46,8 @@ def draw_result(layout, result):
         level = message.get("level", "INFO")
         column = box.column(align=True)
         column.alert = level == "ERROR"
-        for index, line in enumerate(textwrap.wrap(message["text"], width=94)):
+        text = strings.localize_bridge_message(message["text"])
+        for index, line in enumerate(textwrap.wrap(text, width=94)):
             column.label(text=line, icon=("ERROR" if level in {"ERROR", "WARNING"} else "INFO") if index == 0 else "NONE")
 
 
@@ -73,12 +76,12 @@ def _poll():
             job["output"].seek(0)
             result = json.load(job["output"])
             if job["process"].returncode or not isinstance(result.get("messages"), list):
-                raise ValueError("Unexpected profile test response")
+                raise ValueError(strings.MESSAGE_UNEXPECTED_PROFILE_TEST_RESPONSE)
         except (ValueError, OSError, AttributeError):
             # Do not display raw process output: third-party exceptions can
             # contain the configured AES key.
             result = {"success": False, "messages": [{"level": "ERROR", "text":
-                "The profile test could not complete. Check that the bundled bridge is up to date and the packages are readable."}]}
+                strings.MESSAGE_THE_PROFILE_TEST_COULD_NOT_COMPLETE_CHECK_THAT_THE_BUNDLED_BRI}]}
         finally:
             _JOBS.pop(profile_id)
             _close(job)
@@ -90,7 +93,7 @@ def _poll():
 def start(preferences, profile):
     paths, version, signature = configuration(preferences, profile)
     if not paths.install_root or not Path(paths.install_root).is_dir():
-        raise ValueError("Choose a valid Game / Package Folder before testing the profile.")
+        raise ValueError(strings.MESSAGE_CHOOSE_A_VALID_GAME_PACKAGE_FOLDER_BEFORE_TESTING_THE_PROFILE)
     command = gargoyle_command(Path(__file__).resolve().parents[2], make_profile(version),
                                paths, "-", operation="generic-profile-test")
     directory = tempfile.TemporaryDirectory(prefix="talisman_profile_test_")

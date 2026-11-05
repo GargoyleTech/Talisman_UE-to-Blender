@@ -5,6 +5,8 @@ Callers provide a game profile; the runtime does not select a title.
 
 from __future__ import annotations
 
+from ...language import strings
+
 import json
 import hashlib
 import os
@@ -25,6 +27,14 @@ from ...core.profiles import GamePaths
 from .paths import _texture_package_path
 from .binary_geometry import load_binary_geometry
 from ..ue_map.instance_geometry import load_map_instances
+
+
+class BridgeRequestError(RuntimeError):
+    """Keep the original bridge response available for internal decisions."""
+
+    def __init__(self, message):
+        self.bridge_message = message or ""
+        super().__init__(strings.localize_bridge_message(self.bridge_message))
 
 
 def _gargoyle_command(
@@ -83,8 +93,8 @@ def _run_gargoyle(
         )
         if completed.returncode:
             detail = completed.stderr.strip() or completed.stdout.strip()
-            raise RuntimeError(
-                detail or f"Bridge exited with code {completed.returncode}"
+            raise BridgeRequestError(
+                detail or strings.MESSAGE_BRIDGE_EXITED_WITH_CODE.format(returncode=(completed.returncode))
             )
         with open(output_path, encoding="utf-8-sig") as stream:
             return json.load(stream)
@@ -125,13 +135,13 @@ def _run_gargoyle_asset_request(
     )
     if completed.returncode:
         detail = completed.stderr.strip() or completed.stdout.strip()
-        raise RuntimeError(detail or f"Bridge exited with code {completed.returncode}")
+        raise BridgeRequestError(detail or strings.MESSAGE_BRIDGE_EXITED_WITH_CODE.format(returncode=(completed.returncode)))
     response_line = next(
         (line for line in completed.stdout.splitlines() if line.strip()), ""
     )
     if not response_line:
         raise RuntimeError(
-            "The package bridge returned no response while indexing meshes."
+            strings.MESSAGE_THE_PACKAGE_BRIDGE_RETURNED_NO_RESPONSE_WHILE_INDEXING_MESHES
         )
     response = json.loads(response_line)
     if not response.get("ok"):
@@ -140,7 +150,7 @@ def _run_gargoyle_asset_request(
             print(
                 "[Talisman bridge ERROR] Asset-server request failed:\n" + str(details)
             )
-        raise RuntimeError(response.get("error") or "Package mesh indexing failed")
+        raise BridgeRequestError(response.get("error") or strings.MESSAGE_PACKAGE_MESH_INDEXING_FAILED)
     return response
 
 
@@ -279,18 +289,18 @@ class PackageAssetSession:
 
     def _request(self, payload: dict, *, report_errors: bool = True) -> dict:
         if self.process is None or self.process.poll() is not None:
-            raise RuntimeError("The package bridge is not running.")
+            raise RuntimeError(strings.MESSAGE_THE_PACKAGE_BRIDGE_IS_NOT_RUNNING)
         self.process.stdin.write(json.dumps(payload) + "\n")
         self.process.stdin.flush()
         response_line = self.process.stdout.readline()
         if not response_line:
-            raise RuntimeError("The package bridge stopped unexpectedly.")
+            raise RuntimeError(strings.MESSAGE_THE_PACKAGE_BRIDGE_STOPPED_UNEXPECTEDLY)
         response = json.loads(response_line)
         if not response.get("ok"):
             details = response.get("errorDetails")
             if details and report_errors:
                 print("[Talisman bridge ERROR] " + str(details))
-            raise RuntimeError(response.get("error") or "Unknown package bridge error")
+            raise BridgeRequestError(response.get("error") or strings.MESSAGE_UNKNOWN_PACKAGE_BRIDGE_ERROR)
         return response
 
     def extract_raw(
@@ -401,6 +411,13 @@ class PackageAssetSession:
     def umap_actors(self, asset_path: str) -> dict:
         return self._map_data("umap_actors", asset_path)[1]
 
+    def collision_mesh(self, asset_path: str) -> dict:
+        """Load native Rebirth collision through the bounded binary transport."""
+        with tempfile.TemporaryDirectory(prefix="talisman_collision_") as directory:
+            response = self.request({"action": "collision_mesh", "assetPath": asset_path,
+                                     "geometryOutput": directory})
+            return load_binary_geometry(response.get("collisionMesh") or {}, directory)
+
     def landscape_mesh(self, info: dict, lod: int = 0) -> dict:
         from ..ue_map.landscapes import load_landscape
         with tempfile.TemporaryDirectory(prefix="talisman_landscape_") as directory:
@@ -462,7 +479,7 @@ class PackageAssetSession:
             size = int(info["size"])
             pixels = np.fromfile(output, dtype="<f4")
         if pixels.size != size ** 3 * 4 or not np.isfinite(pixels).all():
-            raise ValueError("Invalid HDR LUT sample data")
+            raise ValueError(strings.MESSAGE_INVALID_HDR_LUT_SAMPLE_DATA)
         # X is red, Y green, Z blue. Put blue slices beside one another.
         atlas = pixels.reshape(size, size, size, 4).transpose(1, 0, 2, 3).copy()
         atlas[..., 3] = 1.0  # Texture3D's unused alpha is zero in shipped LUTs.
@@ -525,7 +542,7 @@ class PackageAssetSession:
             dds_info = response.get("dds") or {}
             if int(dds_info.get("byteLength") or 0) <= 0:
                 raise RuntimeError(
-                    f"CUE4Parse returned no usable image payload for {dds_info.get('pixelFormat', 'unknown format')}"
+                    strings.MESSAGE_CUE4PARSE_RETURNED_NO_USABLE_IMAGE_PAYLOAD_FOR.format(value=(dds_info.get('pixelFormat', strings.MESSAGE_UNKNOWN_FORMAT)))
                 )
             image = load_packed_image(
                 dds_info.get("output") or temp_path,
