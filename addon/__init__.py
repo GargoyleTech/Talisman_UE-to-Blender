@@ -3,7 +3,7 @@
 bl_info = {
     "name": "Talisman for Unreal Engine",
     "author": "GargoyleTech",
-    "version": (1, 2, 0),
+    "version": (1, 3, 0),
     "blender": (4, 0, 0),
     "location": "File > Import > Unreal Engine (Talisman); Object > Talisman",
     "description": "Import Unreal Engine meshes, maps and animations into Blender",
@@ -75,7 +75,7 @@ from .games.rebirth.importers import animations
 from .games.rebirth.importers import packages as game_packages
 from .formats.niagara import package_data as niagara_data, resources as niagara_resources
 from .games.rebirth.importers import niagara as rebirth_niagara
-from .games.rebirth.materials import rmi_surface
+from .games.rebirth.materials import rmi_particle, rmi_surface
 from .games.remake import profile as remake_profile
 from .games.remake import materials as remake_materials
 from .games.crisis_core import materials as crisis_core_materials
@@ -88,6 +88,7 @@ from .formats.unreal_mesh import session as generic_unreal_session
 from .formats.unreal_mesh import profile_test as generic_profile_test
 from .formats.unreal_mesh import maps as generic_unreal_maps
 from .formats.unreal_mesh import animations as generic_unreal_animations
+from .formats.unreal_mesh import niagara as generic_unreal_niagara
 from .formats.unreal_mesh import sequence_data as generic_sequence_data
 from .formats.unreal_mesh import sequence_bindings as generic_sequence_bindings
 from .formats.unreal_mesh import sequence_import as generic_sequence_import
@@ -163,6 +164,7 @@ for _module in (
     ui_mesh_importer,
     ui_skeletal_mesh,
     rmi_surface,
+    rmi_particle,
     remake_materials,
     crisis_core_materials,
     scene_collections,
@@ -188,6 +190,7 @@ for _module in (
     generic_unreal_importer,
     animations,
     generic_unreal_animations,
+    generic_unreal_niagara,
     generic_sequence_data,
     generic_sequence_bindings,
     generic_sequence_import,
@@ -237,6 +240,7 @@ classes = tuple(
         *rebirth_niagara.CLASSES,
         *generic_unreal_importer.CLASSES,
         *generic_unreal_animations.CLASSES,
+        *generic_unreal_niagara.CLASSES,
         *generic_sequences.CLASSES,
         *remake_static_mesh.CLASSES,
         *crisis_core_static_mesh.CLASSES,

@@ -326,86 +326,15 @@ def skip_properties(reader: BinReader, name_table: list) -> None:
 #  3. Export layout
 # ============================================================
 
-# Component export data runs: property list, an unknown int32, the constant 4,
-# the group count, then the first group header, which always opens with 51.
-# A 2026 game update switched exports from UE tagged property serialisation to
-# unversioned serialisation, which shortens that property list (37 -> 6 bytes for
-# this component) and drops its name indices, so anchor on the trailing signature
-# rather than decoding either property encoding.
-#
-# Group header facts, all confirmed across 213 groups in 80 files from both
-# builds. Recorded here because they are what a writer would have to reproduce:
-#
-#   hdr_a                    always 51
-#   hdr_c, hdr_d             always equal to each other, and to this group's
-#                            byte size within the .ubulk - that is, the next
-#                            group's ubulk offset minus this one's. For the last
-#                            group it is the remainder of the file.
-#   int32 after ubulk offset  always 0
-#   byte after the bbox      always 1
-#   bbox                     6 floats, min then max; the centre is their midpoint
-#                            and offsets instance positions, not vertices
-#   seven[4]                 always repeats the primary material ref count
-#   seven[6]                 always repeats hdr_c
-#   thirteen[1], [7]         always repeat meshlet_count
-#   thirteen[0], [2]         always meshlet_count * 16, the size of the FMeshlet
-#                            table this importer reads
-#   thirteen[3], [9]         byte sizes of two more per-meshlet buffers that this
-#                            importer never reads. The culling compute shader
-#                            GenerateMassiveEnvironmentBatchedMeshlets names them:
-#                              * 80 pre-2026, * 68 since -> FMeshletCullData
-#                              * 4                       -> MeshletGroupIndices
-#   thirteen[5]              a third per-meshlet buffer, unidentified and never
-#                            read here. Always meshlet_count * 96 pre-2026 and
-#                            meshlet_count * 84 since - present in every group of
-#                            both builds, just 12 bytes narrower per record, the
-#                            same shrink FMeshletCullData took. Likely the same
-#                            field cut from both.
-#   blk20[0], [1], [3]       restate meshlet_count * 16, the FMeshletCullData
-#                            size, and * 4
-#   blk60[13]                restates the instance offset
-#   thirteen2[0], [4]        restate the FMassiveEnvironmentMaterialInfo table
-#                            size (mesh_type_cnt * 112) and meshlet_count
-#   material info count      always equals mesh_type_cnt, so there is one
-#                            FMassiveEnvironmentMaterialInfo per mesh type
-#
-# Fields that are zero in every group checked, and so are candidates for a writer
-# to leave empty:
-#
-#   the int32 after the ubulk offset
-#   thirteen2[1], [3], [5], [7], [9], [11], [12]   - the odd slots, so that block
-#                            reads as (value, padding) pairs
-#   blk60[12], blk60[14]
-#   blk40[5], blk40[6], blk40[7], blk40[9]
-#   submesh record columns 9..14
-#   cluster record bytes 16..52, 56..92, 140..144
-#
-# hdr_b's 32 bytes are mostly structure rather than payload:
-#   [0:4]    always zero
-#   [4:20]   16 high-entropy bytes, near-uniform byte distribution - almost
-#            certainly an FGuid. 123 distinct values over 147 groups, so some
-#            groups share one, presumably where they come from the same asset
-#   [20]     varies, but only 15 distinct values across every group checked
-#   [21:28]  always zero
-#   [28:32]  always 01 05 01 00, which looks like a version tag
-#
-# Still genuinely unexplained: seven[0], [1], [2], [3], [5], mt_pad1, most of
-# blk60 and blk40, and thirteen[4], [6], [8], [10], [11], [12].
-#   cumsum table length      always mesh_type_cnt * 2 - 1, and its final pair
-#                            sums to submesh_rec_cnt
-#   secondary material array non-empty in roughly 40% of groups, so it cannot be
-#                            assumed away
-#
-# Buffers are described as (count, offset, byte_size); byte_size / count gives
-# the record stride, which is how the tangent-frame and UV strides are read.
+# Export layout: property list (shorter/unversioned since 2026), unknown int32,
+# GROUP_ARRAY_MARKER (4), group count, then groups starting with GROUP_HEADER_TAG (51).
+# Anchor on the trailing marker rather than decoding either property encoding.
 GROUP_ARRAY_MARKER = 4
 GROUP_HEADER_TAG = 51
 MAX_GROUPS = 4096
 GROUP_ARRAY_SEARCH_BYTES = 512
 
-# Property lists shorter than this were written with unversioned serialisation,
-# which arrived in the same update that packed the vertex tangent frame down to
-# four bytes. Used only to break ties - see tangent_frame_stride.
+# Unversioned property lists (<16B) arrived alongside the 4B packed tangent frame.
 UNVERSIONED_PROPERTY_MAX = 16
 
 PACKED_TANGENT_FRAME_STRIDE = 4
@@ -425,9 +354,7 @@ def seek_group_array(reader: BinReader, comp_offset: int) -> tuple[int, int]:
         if struct.unpack_from('<i', data, pos + 4)[0] != GROUP_ARRAY_MARKER:
             continue
         num_groups = struct.unpack_from('<i', data, pos + 8)[0]
-        # Placeholder components hold no geometry and ship without a .ubulk. They
-        # have no group header to confirm against, so keep the first one as a
-        # fallback and prefer any real group array found later in the window.
+        # Empty placeholders have no .ubulk or group header; fall back to the first one if no real array follows.
         if num_groups == 0:
             if empty_pos is None:
                 empty_pos = pos
@@ -449,16 +376,7 @@ def seek_group_array(reader: BinReader, comp_offset: int) -> tuple[int, int]:
 
 def tangent_frame_stride(tangents_bytes: int, vert_cnt: int,
                          property_bytes: int) -> int:
-    """Pick the vertex normal stride for one group.
-
-    The group header states the tangent-frame buffer's byte size, so dividing by
-    the vertex count gives the stride directly. That held for all 213 groups
-    checked across both builds - 8 before the 2026 update, 4 after.
-
-    The fallback only matters for a malformed or empty group: infer the layout
-    from the export's property encoding, since unversioned properties and the
-    packed tangent frame arrived together.
-    """
+    """Infer vertex normal stride (4 or 8 bytes) from buffer size, falling back to property encoding."""
     default = (PACKED_TANGENT_FRAME_STRIDE
                if property_bytes < UNVERSIONED_PROPERTY_MAX
                else SPLIT_TANGENT_FRAME_STRIDE)
@@ -538,14 +456,10 @@ def import_ref_to_hash(ref: int, import_hashes: list) -> str | None:
 
 
 # ============================================================
-#  4. Scene builder
+#  5. Scene builder
 # ============================================================
 
-# Texture hashes that fell through to a raw hex/placeholder because neither
-# the import metadata JSON nor texture_hashes.csv could name them. Accumulates
-# across an entire import batch (import_umap_paths resets it before the file
-# loop); the operator reports the final count as a warning once the batch is
-# done, since printing per-file would bury the total in per-mesh console spam.
+# Accumulated across a batch and summarized once at the end to avoid console spam.
 _unresolved_texture_hashes: set = set()
 
 
@@ -559,12 +473,7 @@ def get_unresolved_texture_hashes() -> set:
 
 DEFORM_BONES = 4
 
-# The sway animation's real source frame rate. Confirmed from DXIL/LLVM-IR
-# disassembly of MainInBasePass, MainInPrePass and MainInShadowDepthBatched
-# (all three captures): View_EnvironmentTime (real elapsed seconds) is
-# multiplied by this exact constant to get the DeformContextA frame index -
-# `fmul float %313, 5.994006e+01` in the LLVM IR, i.e. the classic NTSC
-# 60 * 1000/1001 rate, not a plain 30 or 60.
+# NTSC 60000/1001 fps: View_EnvironmentTime * 59.94006 -> DeformContextA frame index in base-pass IR.
 DEFORM_SOURCE_FPS = 60000.0 / 1001.0
 
 
@@ -802,7 +711,6 @@ def build_objects_from_component(
     for group_idx in range(num_groups):
         print(f"\n--- Group {group_idx} ---")
 
-        # Group header
         hdr_a = reader.read_int32()
         hdr_b_bytes = reader.read(32)
         hdr_c = reader.read_int32()
@@ -831,17 +739,10 @@ def build_objects_from_component(
 
         meshlet_count    = reader.read_int32()
         meshlets_offset = reader.read_int32()
-        # Five (count, offset, byte_size) descriptors for the meshlet buffer
-        # chain this importer does not read: FMeshlet's own size, then
-        # FMeshletCullData, FMeshletLODGroup, MeshletGroupIndices and
-        # FMeshletLODHierarchyNode. See FORMAT.md's "meshlet buffer chain".
+        # Unread meshlet chain descriptors (FMeshlet, CullData, LODGroup, GroupIndices, LODHierarchyNode).
         thirteen = [reader.read_int32() for _ in range(13)]
 
-        # Buffers are described as (count, offset, byte_size) triplets, and the
-        # byte size always works out to count * record stride. Dividing the two
-        # therefore states each record's stride outright, which beats inferring
-        # it from the gap to the next buffer. Confirmed on 213 groups across both
-        # builds; the strides seen are noted against each buffer below.
+        # Buffer descriptors are (count, offset, byte_size).
         unique_vertex_index_count = reader.read_int32()
         unique_vertex_indices_offset = reader.read_int32()
         reader.read_int32()          # byte size = count * 4 (int32 indices)
@@ -850,13 +751,7 @@ def build_objects_from_component(
         primitive_indices_offset = reader.read_int32()
         reader.read_int32()          # byte size = count * 4 (packed int32)
 
-        # The three vertex streams overlap by one field: each descriptor states
-        # its own byte size and then the next stream's, so the sizes appear
-        # twice. Verified on every group checked in both builds.
-        #   positions: (float count, offset, own size, UV size)
-        #   uv:        (offset, own size, tangent frame size)
-        #   tangent:   (offset, own size)
-        # Positions are counted in floats, not vertices, hence the divide by 3.
+        # Overlapping stream descriptors: each states its own byte size then the next stream's.
         position_float_count = reader.read_int32()
         vert_cnt       = position_float_count // 3
         positions_offset = reader.read_int32()
@@ -892,23 +787,14 @@ def build_objects_from_component(
 
         material_info_count = reader.read_int32()   # == mesh_type_cnt
         material_infos_offset     = reader.read_int32()
-        # thirteen2[6],[8],[10] are the base-mip (coarsest LoD) unique-vertex-index
-        # / primitive-index / vertex counts; the rest restate values read above
-        # or are always 0. See FORMAT.md's "base-mip subset".
+        # thirteen2[6],[8],[10]: base-mip (coarsest LoD) unique-vertex/primitive/vertex counts.
         thirteen2 = [reader.read_int32() for _ in range(13)]
         trailing20 = list(struct.unpack('<5i', reader.read(20)))
 
         mt_submesh_counts = list(struct.unpack_from(f'<{mesh_type_cnt}i', combined, reader.tell()))
         reader.read(mesh_type_cnt * 4)
 
-        # Submesh records: 64 bytes each, read as 16 int32.
-        #   [1] first meshlet          [2] meshlet count
-        #   [7] first vertex           [8] vertex count
-        # vert_start + vert_count never exceeded vert_cnt in any group checked.
-        # Of the rest, columns 9..14 are always zero, and 4, 6 and 8 fall
-        # monotonically across a mesh type's LoD chain while 15 rises - so they
-        # are per-LoD quantities, but none reads as a plausible float, which
-        # rules out LoD screen sizes or distances living here.
+        # Submesh records (64B = 16 int32): [1] first_meshlet, [2] meshlet_count, [7] first_vert, [8] vert_count.
         if submesh_rec_cnt:
             sub_arr = np.frombuffer(combined, dtype='<i4',
                                     offset=reader.tell(),
@@ -937,8 +823,6 @@ def build_objects_from_component(
         ]
         if lod_counts:
             print(f"  LOD levels available: {max(lod_counts)}")
-            #if len(set(lod_counts)) > 1:
-                #print(f"  LOD levels by mesh type: {lod_counts}")
         else:
             print("  LOD levels available: 0")
 
@@ -969,10 +853,7 @@ def build_objects_from_component(
             selected = selected_submesh_for_mt(mt)
             return [] if selected is None else [selected]
 
-        # The group bounds are in Unreal coordinates relative to the continent's
-        # MassiveEnvironmentOrigin. Convert them into Blender space before
-        # asking an optional caller to cull this group.  Y is mirrored here for
-        # the same reason as control-point positions below.
+        # Group bounds are relative to MassiveEnvironmentOrigin; convert to Blender space for culling.
         group_bounds_min = Vector((f0, -f4, f2)) * scale_factor + world_offset
         group_bounds_max = Vector((f3, -f1, f5)) * scale_factor + world_offset
         if group_filter is not None and not group_filter(
@@ -980,34 +861,12 @@ def build_objects_from_component(
             print(f"  Group {group_idx}: outside requested terrain range")
             continue
 
-        # FMassiveEnvironmentMaterialInfo - 112 bytes, one per mesh type, read as
-        # 28 int32 that split into two parallel arrays of 14:
-        #
-        #   [0:14]   texture indices, unused slots set to -1
-        #   [14:28]  the matching texture's world-space size, 0 for unused slots
-        #
-        # Index i in one half pairs with index i in the other. The streaming pass
-        # GenerateMassiveEnvironmentBatchedNodesCS walks the pair and does
-        #
-        #     if (size[i] > 0)
-        #         InterlockedUMax(RequestedTextureSizes[texBase + index[i]],
-        #                         screenScale * size[i]);
-        #
-        # so the float drives requested streaming resolution, not draw or cull
-        # distance. Its correlation with bounding radius (log-log r = 0.86) reflects
-        # the larger texture demand of larger objects.
-        #
-        # This importer needs only texture identities. Select entries from the index
-        # half using the game's size[i] > 0 validity test.
+        # FMassiveEnvironmentMaterialInfo (112B/mesh_type): 14 int32 texture indices + 14 float streaming sizes.
+        # Valid slots are the dense prefix with size[i] > 0 (scanning indices for -1 can read into floats).
         _MT_STRIDE  = 112
         material_infos_base = base_ubulk + material_infos_offset
         mt_mat_indices = []
         if material_info_count:
-            # Each record is 112 bytes: 14 int32 texture indices followed by 14
-            # floats. Only the first half is indices - scanning the whole 28-wide
-            # row for the -1 terminator runs into the float half, which is
-            # -1 only if its bits are exactly 0xFFFFFFFF, so a fully-populated
-            # 14-slot record would hand back all 28 columns.
             material_info_raw = np.frombuffer(
                 combined, dtype='<i4',
                 offset=material_infos_base,
@@ -1018,14 +877,10 @@ def build_objects_from_component(
                 offset=material_infos_base,
                 count=material_info_count * 28,
             ).reshape(-1, 28)[:, 14:]
-            # The game's own validity test is size[i] > 0, and the valid slots
-            # are always a dense prefix, so the count doubles as the length.
             for row, sizes in zip(material_info_raw[:, :14], material_info_sizes):
                 mt_mat_indices.append(row[:int((sizes > 0).sum())].tolist())
 
-        # FMassiveEnvironmentMeshInfo - 112 bytes, one per mesh type. Read it to
-        # preserve the bounding sphere and per-LoD error thresholds as mesh properties;
-        # the importer's own logic does not otherwise need this table.
+        # FMassiveEnvironmentMeshInfo (112B/mesh_type): stashed on meshes for round-trip metadata.
         meshinfo_base = base_ubulk + mesh_infos_offset
         if mesh_type_cnt:
             meshinfo_ints_arr = np.frombuffer(combined, dtype='<i4', offset=meshinfo_base,
@@ -1036,14 +891,7 @@ def build_objects_from_component(
             meshinfo_ints_arr = np.empty((0, 28), dtype=np.int32)
             meshinfo_floats_arr = np.empty((0, 28), dtype=np.float32)
 
-        # FMassiveEnvironmentControlPoint: 32 bytes = { int; float3 Position;
-        # float4 Quaternion }. One control point is one placement of a mesh.
-        #   [0:4]   uint32   cluster index, high bit masked off
-        #   [4:16]  float3   Position
-        #   [16:32] float4   Quaternion, stored (x, y, z, w)
-        # The shader rotates by v + 2w(q x v) + 2q x (q x v); the conversion below
-        # is that same rotation expressed as a Blender (w, x, y, z) quaternion,
-        # with the Y negations folded in for the coordinate flip.
+        # FMassiveEnvironmentControlPoint (32B): u32 cluster_idx (masked), float3 pos, float4 quat (x,y,z,w).
         if control_point_count:
             control_points_base  = base_ubulk + control_points_offset
             control_point_u32  = np.frombuffer(combined, dtype='<u4',
@@ -1054,14 +902,13 @@ def build_objects_from_component(
                                       count=control_point_count * 8).reshape(-1, 8)
             control_point_cluster = (control_point_u32[:, 0] & 0x7FFFFFFF).tolist()
 
-            # World-space positions with bbox-center offset and Y flip.
             pos_arr      = control_point_f32[:, 1:4].astype(np.float32, copy=True)
             pos_arr[:, 0] += bbox_cx
             pos_arr[:, 1] += bbox_cy
             pos_arr[:, 2] += bbox_cz
             pos_arr[:, 1] = -pos_arr[:, 1]
 
-            # Quaternion conversion: (qx,qy,qz,qw) -> Quaternion(-qw, qx, -qy, qz)
+            # (qx,qy,qz,qw) -> Blender (w,x,y,z) with Y mirror
             quat_in  = control_point_f32[:, 4:8]
             quat_arr = np.empty((control_point_count, 4), dtype=np.float32)
             quat_arr[:, 0] = -quat_in[:, 3]   # w = -qw
@@ -1074,32 +921,11 @@ def build_objects_from_component(
         else:
             control_point_cluster, inst_positions, inst_quats = [], [], []
 
-        # Cluster records - 144 bytes each. The record size is not a guess; the
-        # header's cluster byte size divided by the count came to 144 in every
-        # group checked. This importer needs only the first 8 bytes, but the rest
-        # is largely mapped, and a writer would have to fill it in:
-        #
-        #   [0:8]     int32 x2  inclusive mesh-type range this cluster draws
-        #   [8:12]    int32     8-10 distinct values per file, 17..132; unknown
-        #   [12:16]   int32     always 7
-        #   [52:56]   int32     varies widely, 24..25693; unknown
-        #   [92:96]   int32     repeats the first mesh-type index
-        #   [96:108]  float x3  bounds centre, exactly (min + max) / 2
-        #   [108:112] float     bounding sphere radius, between the longest half
-        #                       axis (~1.1x) and the box half diagonal (~0.85x)
-        #   [112:124] float x3  bounds min
-        #   [124:128] float     always 1.0, so 112..128 reads as a vec4
-        #   [128:140] float x3  bounds max
-        #   everything else is zero.
-        #
-        # The bounds are in the group's local space, not instance world space.
-        # Centre == (min + max) / 2 held for all 2666 records checked in both
-        # builds, as did max >= min.
+        # Cluster records (144B): [0:8] inclusive mesh-type range, [96:140] local-space sphere/AABB.
         if primitive_info_count:
             cl_arr = np.frombuffer(combined, dtype='<i4',
                                    offset=base_ubulk + primitive_infos_offset,
                                    count=primitive_info_count * 36).reshape(-1, 36)
-            # Float view of the same bytes, for the bounding-sphere columns.
             cl_arr_f = np.frombuffer(combined, dtype='<f4',
                                      offset=base_ubulk + primitive_infos_offset,
                                      count=primitive_info_count * 36).reshape(-1, 36)
@@ -1110,11 +936,10 @@ def build_objects_from_component(
             cl_arr_f = np.empty((0, 36), dtype=np.float32)
             cl_mt_start, cl_mt_end = [], []
 
-        # Vertex positions - single np.frombuffer; Y flip vectorized.
         positions_arr = np.frombuffer(combined, dtype='<f4',
                                       offset=base_ubulk + positions_offset,
                                       count=vert_cnt * 3).reshape(-1, 3).astype(np.float32, copy=True)
-        # The sway bake works in the file's own space, so keep a pre-flip copy.
+        # Keep pre-flip positions for wind-sway baking in file space.
         raw_positions_arr = positions_arr.copy() if import_sway else None
         positions_arr[:, 1] = -positions_arr[:, 1]
 
@@ -1137,24 +962,16 @@ def build_objects_from_component(
                     return ci
             return None
 
-        # Vertex normals - 8 bytes per vertex before the 2026 update, packed into
-        # 4 afterwards; see decode_tangent_frame.
         normal_stride = tangent_frame_stride(tangents_bytes, vert_cnt,
                                              property_bytes)
         nxyz = decode_tangent_frame(combined, base_ubulk + tangents_offset,
                                     vert_cnt, normal_stride)
         nxyz[:, 1] = -nxyz[:, 1]
-        # Normalize (matches Vector.normalized(); leaves zero vectors at zero)
         lens = np.sqrt((nxyz * nxyz).sum(axis=1, keepdims=True))
-        np.maximum(lens, 1e-30, out=lens)  # avoid div-by-zero; tiny values left effectively zero
+        np.maximum(lens, 1e-30, out=lens)
         normals_arr = nxyz / lens
 
-        # Texcoords - the shader binds these as Buffer<half2>, so one channel is
-        # 4 bytes and two are 8. V is flipped for Blender. As with the tangent
-        # frame the header states the buffer's byte size, so the channel count
-        # comes from that rather than from the gap to the next stream.
-        # Vectorized: NumPy's native float16 -> float32 cast (one C call) replaces the per-vertex
-        # struct.pack/unpack pair in BinReader.half_to_float (the dominant per-vertex cost).
+        # Buffer<half2> UVs (4B for 1 channel, 8B for 2 channels); flip V for Blender.
         uv_stride = (texcoords_bytes // vert_cnt) if vert_cnt else 4
         if uv_stride not in (4, 8):
             uv_stride = (tangents_offset - texcoords_offset) // vert_cnt if vert_cnt else 4
@@ -1164,17 +981,12 @@ def build_objects_from_component(
             uvs_arr = np.frombuffer(combined, dtype='<f2',
                                     offset=base_ubulk + texcoords_offset,
                                     count=half_count).astype(np.float32).reshape(vert_cnt, num_uv_ch * 2)
-            # Flip V on every odd column (1, 3, ...)
             uvs_arr[:, 1::2] = 1.0 - uvs_arr[:, 1::2]
         else:
             uvs_arr = np.empty((vert_cnt, num_uv_ch * 2), dtype=np.float32)
         has_uv2 = num_uv_ch >= 2
 
-        # FMeshlet: 16 bytes = { VertexCount, VertexOffset, PrimitiveCount,
-        # PrimitiveOffset }. Column 0 goes unused here because the submesh record
-        # already bounds the vertex range, but it is the meshlet's own vertex
-        # count - measured at 3..128 (mean 59) against 1..64 primitives, the
-        # standard mesh-shader caps.
+        # FMeshlet (16B): VertexCount, VertexOffset, PrimitiveCount, PrimitiveOffset.
         if meshlet_count:
             meshlet_arr = np.frombuffer(combined, dtype='<i4',
                                    offset=base_ubulk + meshlets_offset,
@@ -1211,11 +1023,7 @@ def build_objects_from_component(
                 return np.empty((0, 3), dtype=np.int32)
             return np.concatenate(parts, axis=0)
 
-        # Gather instances per mesh-type. Each tuple also carries the control
-        # point's own index and cluster index: one control point can place
-        # several mesh types (every type in its cluster's range) at the same
-        # transform, and nothing else records that they came from the same
-        # placement - see mec_control_point_index below.
+        # Carry control-point index on each tuple since one control point places all types in its cluster.
         mesh_instances: dict = {}
         for inst_idx in range(control_point_count):
             cid = control_point_cluster[inst_idx]
@@ -1238,9 +1046,7 @@ def build_objects_from_component(
             print(f"  Group {group_idx}: no visible control-point placements")
             continue
 
-        # Keep one center per imported group, rather than weighting large groups
-        # or mesh types more heavily than small ones. These values have already
-        # been converted from UE coordinates into Blender world coordinates.
+        # One center per group (already in Blender world coords) rather than weighting by instance count.
         imported_group_centers.append((group_bounds_min + group_bounds_max) / 2.0)
 
         if root_coll is None:
@@ -1248,13 +1054,10 @@ def build_objects_from_component(
                 context, base_name, parent_collection
             )
 
-        # Collections
         inst_coll = bpy.data.collections.new(f"{base_name}_Group{group_idx}_Instances")
         root_coll.children.link(inst_coll)
 
-        # Group-header fields this importer doesn't otherwise use, stashed as
-        # custom properties so a future exporter can recover them without
-        # guessing - see "Round-trip fields" in the module docstring.
+        # Round-trip header metadata
         inst_coll['mec_hdr_a']             = hdr_a
         inst_coll['mec_hdr_c']             = hdr_c
         inst_coll['mec_ubulk_offset']      = ubulk_data_offset
@@ -1282,16 +1085,7 @@ def build_objects_from_component(
         next_mat_id = 1
 
         def mats_for_mt(mt):
-            """Resolve one mesh type's texture slots, keeping them positional.
-
-            FMassiveEnvironmentMaterialInfo's 14 int32s are fixed-meaning slots,
-            not an unordered set, so the returned list is index-aligned with
-            them and an unusable slot yields None rather than being dropped.
-            Collapsing duplicates (two slots pointing at the same constant
-            texture is common - slots 1 and 6 are both 000000FF_BC4 in most
-            mesh types) would shift every later slot onto the wrong socket, and
-            would also make the list length useless as a layout key.
-            """
+            """Resolve one mesh type's texture slots positionally (keeping None for unset slots)."""
             if mt >= len(mt_mat_indices):
                 return []
             result = []
@@ -1315,19 +1109,13 @@ def build_objects_from_component(
                                     _unresolved_texture_hashes.add(h)
                                     print(f"    Unknown texture hash: {h}")
                     else:
-                        # A non-negative ref is a local export index, not an
-                        # import - there is no asset path to resolve, but the
-                        # slot is populated, not empty. Keep that distinguishable
-                        # from a genuinely unset slot rather than collapsing both
-                        # to None.
+                        # Local export index; keep distinct from an unset slot.
                         h = f"EXPORT#{ref}"
                 result.append(h)
             return result
 
         for mt, inst_list in mesh_instances.items():
             mat_hashes = [] if untextured else mats_for_mt(mt)
-            # Slot position is part of a material's identity, so an ordered key keeps
-            # mesh types with the same textures in different slots distinct.
             hash_key   = tuple(mat_hashes)
             if hash_key not in group_material_map:
                 mat_name = f"{base_name}_Group{group_idx}_mat{next_mat_id:03d}"
@@ -1353,9 +1141,7 @@ def build_objects_from_component(
                     mesh_name += f"_LOD{lod_index}"
                 mesh = bpy.data.meshes.new(mesh_name)
 
-                # Submesh/cluster/MeshInfo fields this importer doesn't use for
-                # geometry, stashed for the same round-trip reason as the
-                # group-level properties above.
+                # Round-trip submesh/cluster/MeshInfo metadata
                 mesh['mec_mesh_type']       = mt
                 mesh['mec_submesh_index']   = sub_s
                 mesh['mec_lod_index']       = lod_index
@@ -1378,11 +1164,6 @@ def build_objects_from_component(
                     mesh['mec_meshinfo_bounds_radius']  = float(meshinfo_floats_arr[mt, 11])
                     mesh['mec_meshinfo_lod_thresholds'] = meshinfo_floats_arr[mt, 12:28].tolist()
 
-                # Per-texture-slot world-space streaming size, aligned by index
-                # with the material's "UE import NN" properties. This importer
-                # only needs the index half of MaterialInfo; the size half feeds
-                # the game's own mip-streaming pass and has no rendering effect
-                # here, but costs nothing to keep.
                 if mt < len(material_info_sizes):
                     for slot_i, (hash_val, size_val) in enumerate(
                             zip(mat_hashes, material_info_sizes[mt][:len(mat_hashes)])):
@@ -1390,7 +1171,6 @@ def build_objects_from_component(
                             continue
                         mesh[f'mec_tex_size_{slot_i:02d}'] = float(size_val)
 
-                # Per-mesh slices (numpy views/copies)
                 verts_slice = positions_arr[vs:vs + vc] * scale_factor   # (vc, 3) float32
                 norms_slice = normals_arr[vs:vs + vc]                    # (vc, 3) float32
                 uvs_slice   = uvs_arr[vs:vs + vc]                        # (vc, num_uv_ch*2) float32
@@ -1407,7 +1187,6 @@ def build_objects_from_component(
                         print(f"    {mesh_name}: offset {offset_count} opposite-face vertices")
                 populate_triangle_mesh(mesh, verts_slice, faces_arr)
 
-                # UVs via foreach_set - one C call per layer instead of a Python loop over loops.
                 loop_count = len(mesh.loops)
                 if loop_count:
                     loop_vi = faces_arr.reshape(-1)
@@ -1421,15 +1200,13 @@ def build_objects_from_component(
                         uv1 = np.ascontiguousarray(uvs_slice[loop_vi, 2:4], dtype=np.float32).ravel()
                         uv_layer1.data.foreach_set("uv", uv1)
                 else:
-                    # Empty mesh - still create the layers so material setup is consistent.
                     mesh.uv_layers.new(name="UVMap")
                     if has_uv2:
                         mesh.uv_layers.new(name="UVMap2")
 
                 if bpy.app.version < (4, 1, 0):
                     mesh.use_auto_smooth = True
-                # This Blender API parses Python sequences element by element;
-                # a list is faster here than iterating NumPy scalar objects.
+                # .tolist() avoids slow NumPy scalar iteration in Blender RNA.
                 mesh.normals_split_custom_set_from_vertices(norms_slice.tolist())
 
                 if untextured:
@@ -1444,8 +1221,6 @@ def build_objects_from_component(
                         mat["ue_mec_material_name"] = mat_name
                         mat["ue_texture_namespace"] = namespace
                         hashes = group_material_hashes[mat_name]
-                        # Number by MaterialInfo slot (0-based). Omit empty slots because
-                        # Blender custom properties cannot hold None.
                         for hash_idx, hash_val in enumerate(hashes):
                             if hash_val is None:
                                 continue
@@ -1460,9 +1235,7 @@ def build_objects_from_component(
                     if npoly:
                         mesh.polygons.foreach_set("material_index", np.zeros(npoly, dtype=np.int32))
 
-                # Wind sway as shape keys, one per animation frame. Shape keys
-                # are added through an object, but live on the mesh, so a single
-                # temporary object serves however many instances share it.
+                # Wind sway shape keys live on the mesh; one temporary object suffices.
                 sway_cluster = cluster_for_mesh_type(mt) if deform else None
                 if sway_cluster is not None:
                     cl_info = deform['clusters'][sway_cluster]
@@ -1487,29 +1260,12 @@ def build_objects_from_component(
                                 added += 1
                             if added:
                                 key = mesh.shape_keys
-                                # ShapeKey.frame is read-only via the API;
-                                # Blender auto-spaces absolute keys evenly (10
-                                # apart), so read the assigned positions and
-                                # drive eval_time between them.
+                                # ShapeKey.frame is read-only (Blender auto-spaces by 10); drive eval_time across the range.
                                 first_frame = key.key_blocks[1].frame
                                 last_frame = key.key_blocks[added].frame
                                 key.eval_time = first_frame
                                 if added > 1:
-                                    # The captured sway loop is authored at
-                                    # DEFORM_SOURCE_FPS (~59.94, confirmed from
-                                    # shader disassembly - see the constant's
-                                    # definition above), further scaled by the
-                                    # owning cluster's cluster[124] field -
-                                    # confirmed (same disassembly trace) to
-                                    # multiply directly into the frame-index
-                                    # time term, i.e. a per-primitive
-                                    # animation-speed multiplier, not an
-                                    # amplitude scale. Key eval_time to ramp
-                                    # linearly across the pose range, timed so
-                                    # playback at the scene's fps takes the
-                                    # same real-world duration as at that
-                                    # effective source rate, then let a Cycles
-                                    # modifier repeat the ramp indefinitely.
+                                    # cluster[124] (float col 31) scales the frame-index rate against DEFORM_SOURCE_FPS.
                                     speed_scale = 1.0
                                     if sway_cluster < len(cl_arr_f):
                                         raw_scale = float(cl_arr_f[sway_cluster][31])
@@ -1550,9 +1306,6 @@ def build_objects_from_component(
                     inst_obj.location            = ipos * scale_factor + world_offset
                     inst_obj.rotation_mode       = 'QUATERNION'
                     inst_obj.rotation_quaternion = quat
-                    # Ties sibling instance objects (other mesh types placed by
-                    # the same control point) back together - see the note by
-                    # mesh_instances above.
                     inst_obj['mec_control_point_index'] = orig_cp_idx
                     inst_obj['mec_cluster_index']        = cid
                     inst_coll.objects.link(inst_obj)
@@ -1562,8 +1315,6 @@ def build_objects_from_component(
               f"across {len(mesh_instances)} mesh types.")
 
     if create_map_origin and root_coll is not None and imported_group_centers:
-        # Map roots are shared with package UMAP actors.  Import lazily here so
-        # the standalone MEC importer remains independent at module load time.
         from ..ue_map.map_import import ensure_map_import_root, parent_map_objects_to_root
 
         map_origin = ensure_map_import_root(
@@ -1573,10 +1324,7 @@ def build_objects_from_component(
         )
         map_origin.location = sum(imported_group_centers, Vector()) / len(imported_group_centers)
 
-        # The shared helper synchronizes the dependency graph after this
-        # assignment, before calculating the parenting inverse.  This is
-        # essential for batch imports: otherwise newly created roots can be
-        # parented using a stale identity world matrix.
+        # Syncs depsgraph before computing parenting inverse so newly created roots aren't stale.
         parent_map_objects_to_root(map_origin, imported_mesh_objects)
 
     print("\nImport finished.")

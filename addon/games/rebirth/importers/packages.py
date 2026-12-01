@@ -9,7 +9,7 @@ import os
 import re
 import tempfile
 import traceback
-from contextlib import nullcontext
+from contextlib import ExitStack, nullcontext
 from pathlib import Path
 
 import bpy
@@ -26,7 +26,7 @@ from ....formats.ue_map.landscapes import import_options as landscape_options
 from ....formats.ue_map import collision, map_import
 from ....formats.bnm import parser as bnm_parser
 from ....formats.bnm import storage as bnm_storage
-from ..materials import rmi_surface
+from ..materials import rmi_particle, rmi_surface
 from ....core.blender.reporting import SQEX_LoggedOperator, report
 from ....core.package_utils import addon_package_name
 from ....core.blender.mouth_rig import generate_mouth_rig
@@ -51,12 +51,15 @@ from ....ui.mesh_importer import (
 from ....formats.unreal_package.importer import (
     MeshBrowserState, PackageMeshSource, make_package_mesh_importer,
 )
+from . import effects
+from .niagara import NiagaraSession, batch_niagara_visibility
 
 
 # Compatibility adapters preserve the Rebirth-facing API used by older scripts.
 # General importers depend on formats.unreal_package directly.
 from ....formats import unreal_package as package_runtime
 from ....formats.unreal_package.indexing import MeshAssetIndex, AnimationAssetIndex
+from ....formats.unreal_package.session import BridgeRequestError
 from ....formats.unreal_package import (  # noqa: F401 - compatibility reexports
     _package_config_key, _mesh_disk_cache_path, _natural_path_key,
     _load_mesh_disk_cache, _save_mesh_disk_cache, _package_search_terms,
@@ -105,13 +108,37 @@ class PackageAssetSession(package_runtime.PackageAssetSession):
     def __init__(self, *args, profile=REBIRTH_PROFILE, **kwargs):
         super().__init__(*args, profile=profile, **kwargs)
 
+    def material_instance(self, asset_path, *, report_errors=True):
+        if rmi_particle._particle_name(asset_path) == 'RM_Particle':
+            return {}
+        return super().material_instance(asset_path, report_errors=report_errors)
+
 
 def _mesh_hooks():
     return package_runtime.MeshImportHooks(
-        material_builder=rmi_surface.build_material,
+        material_builder=_build_mesh_material,
         initialize_object=rmi_surface.initialize_external_emissive_context,
         configure_binding=rmi_surface.configure_limbal_eye_drivers,
     )
+
+
+def _build_mesh_material(name, path, data, session):
+    surface = rmi_surface.build_material(name, path, data, session)
+    if surface is not None:
+        return surface
+
+    def read_parent(parent):
+        virtual_path = _game_asset_path_to_virtual_uasset(parent)
+        if virtual_path and hasattr(session, 'material_instance'):
+            try:
+                if isinstance(session, package_runtime.PackageAssetSession):
+                    return session.material_instance(virtual_path, report_errors=False)
+                return session.material_instance(virtual_path)
+            except BridgeRequestError:
+                pass
+        return {}
+
+    return rmi_particle.build_material(name, path, data, session, read_parent=read_parent)
 
 
 def import_static_mesh_asset(*args, **kwargs):
@@ -262,14 +289,8 @@ def _aabb_intersects_sphere(bounds_min, bounds_max, center, radius: float) -> bo
     return distance_sq <= radius * radius
 
 
-# A character's KineDriver rig can span several assets: the main pre-physics
-# ``<stem>_KDI.uasset`` plus optional secondary passes named ``<stem>_KDI_<suffix>``
-# -- Extra1, Head, Hood, StBody, StHair, Extra_Hand are the suffixes Rebirth ships.
-# Per a third-party UE4SS capture of the KBD asset user data, the ``_Extra1`` pass is
-# the game's *post-physics* KineDriver list (it runs after Bonamik, which this add-on
-# does not simulate), so treat these as a best-effort extra layer rather than an
-# exact reproduction of the in-game result.
-# The suffix may itself contain underscores (Rebirth ships _KDI_Extra_Hand).
+# Main pre-physics <stem>_KDI.uasset plus optional secondary passes (<stem>_KDI_<suffix>);
+# _Extra1 runs post-physics in-game (after Bonamik, not simulated here), so secondary passes are best-effort.
 _KDI_ASSET_PATTERN = re.compile(r"_KDI(_[A-Za-z0-9_]+)?\.uasset$", re.IGNORECASE)
 
 
@@ -713,29 +734,33 @@ def _create_cutscene_skeletal_actor(
         skeleton_path: str,
         actor_id: str | None,
         scale_factor: float,
+        resident_placements: list | None = None,
 ) -> bpy.types.Object:
     """Load a package mesh and parent it to its newly created package rig.
 
-    The rig is built by delegating to the Skeleton package operator rather than
-    calling ``build_armature_from_bones`` directly, so a cutscene actor gets the
-    same rig the Skeleton and SkeletalMesh importers produce -- KDI drivers (and
+    Builds the rig through the shared skeleton package pipeline (reusing the
+    already-open bridge session) so a cutscene actor gets KDI drivers (and
     their secondary passes), the C_Limbal eye controller, variant bone
-    collections, and the KDI coordinate-profile marker -- instead of a bare
-    bone hierarchy.  That operator opens its own short-lived gargoyle process; the
-    session passed in here stays open for the mesh and material fetches below.
+    collections, and the KDI coordinate-profile marker without spawning a
+    separate bridge process per character.
     """
-    result = bpy.ops.import_scene.ff7r_rebirth_skeleton_game_packages(
-        virtual_path=skeleton_path,
-        armature_name=actor_id or "",
-        scale_factor=scale_factor,
-        attachment_sockets=ATTACHMENT_SOCKETS_BONES,
-        import_kdi=True,
-        create_limbal_bone=True,
-        create_variant_bone_collections=True,
-    )
-    if result != {'FINISHED'}:
-        raise RuntimeError(strings.MESSAGE_BUILDING_THE_CUTSCENE_ACTOR_S_SKELETON_FAILED.format(skeleton_path=(skeleton_path)))
-    armature_obj = context.view_layer.objects.active
+    try:
+        armature_obj, *_notes = _import_skeleton_package(
+            context,
+            skeleton_path,
+            session=session,
+            armature_name=actor_id or "",
+            scale_factor=scale_factor,
+            attachment_sockets=ATTACHMENT_SOCKETS_BONES,
+            import_kdi=True,
+            import_secondary_kdi=True,
+            create_limbal_bone=True,
+            create_variant_bone_collections=True,
+        )
+    except Exception as exc:
+        raise RuntimeError(
+            strings.MESSAGE_BUILDING_THE_CUTSCENE_ACTOR_S_SKELETON_FAILED.format(skeleton_path=(skeleton_path))
+        ) from exc
     if armature_obj is None or armature_obj.type != 'ARMATURE':
         raise RuntimeError(strings.MESSAGE_COULD_NOT_IDENTIFY_THE_BUILT_CUTSCENE_ACTOR_ARMATURE)
     armature_obj[SKELETON_ASSET_PATH_PROPERTY] = skeleton_path
@@ -769,6 +794,10 @@ def _create_cutscene_skeletal_actor(
     mesh_obj.name = f"{armature_obj.name}_Mesh"
     if actor_id:
         mesh_obj["source_name"] = actor_id
+    if resident_placements is not None:
+        resident = effects.resident_effects(session, mesh_path)
+        if resident:
+            resident_placements.append((mesh_obj, armature_obj, skeleton_path, resident))
     return armature_obj
 
 
@@ -820,10 +849,7 @@ def _attach_prop_to_owner(context, prop_obj, cutscene_id: str):
     constraint.name = "FF7R Weapon Socket"
     constraint.target = owner
     constraint.subtarget = bone
-    # Blender creates Child Of with the inverse pending, which holds the object
-    # where it already is instead of snapping it onto the socket.  Verified: as
-    # created the prop stays 0.373 m from the socket; with the inverse cleared
-    # the distance is 0.00000.
+    # Clear Child Of's pending inverse so the prop snaps directly to the socket.
     constraint.inverse_matrix.identity()
     if hasattr(constraint, "set_inverse_pending"):
         constraint.set_inverse_pending = False
@@ -962,6 +988,7 @@ def _load_cutscene_character_assets(
         character_data: list[dict] | None,
         scene_name: str,
         scale_factor: float,
+        resident_placements: list | None = None,
 ) -> tuple[int, int]:
     """Ensure the cutscene's character rigs, meshes, and referenced clips exist."""
     from . import animations
@@ -969,6 +996,11 @@ def _load_cutscene_character_assets(
     actor_ids = _cutscene_actor_ids(character_data, scene_name)
     package_directory = root.rsplit("/", 1)[0]
     animation_names = _cutscene_animation_names(character_data)
+    existing_actions = {
+        str(action.get("sqex_animation_virtual_path", "")).casefold(): action
+        for action in bpy.data.actions
+        if action.get("sqex_animation_virtual_path")
+    }
     loaded_rigs = 0
     loaded_actions = 0
     window_manager = context.window_manager
@@ -994,7 +1026,7 @@ def _load_cutscene_character_assets(
                 if facial else [f"{package_directory}/Motion/{animation_name}.uasset"]
             )
             virtual_path = next(
-                (path for path in candidate_paths if _existing_package_animation(path)),
+                (path for path in candidate_paths if path.casefold() in existing_actions),
                 None,
             )
             animation = None
@@ -1014,7 +1046,7 @@ def _load_cutscene_character_assets(
                 )
                 continue
 
-            existing_action = _existing_package_animation(virtual_path)
+            existing_action = existing_actions.get(virtual_path.casefold())
             skeleton_path = (
                 (animation or {}).get("skeletonPath")
                 or (existing_action.get("sqex_skeleton_asset_path") if existing_action else "")
@@ -1027,7 +1059,7 @@ def _load_cutscene_character_assets(
             if armature_obj is None:
                 try:
                     armature_obj = _create_cutscene_skeletal_actor(
-                        context, session, skeleton_path, actor_id, scale_factor
+                        context, session, skeleton_path, actor_id, scale_factor, resident_placements
                     )
                     loaded_rigs += 1
                 except Exception as exc:
@@ -1036,10 +1068,7 @@ def _load_cutscene_character_assets(
                         f"could not be loaded: {exc}"
                     )
                     continue
-            # Prop/environment clips flagged bPoseAnimation use a bone codec the
-            # gargoyle cannot decode yet.  The actor is still worth having at its
-            # bind pose -- a static pillow beats a missing one -- so only the
-            # animation is skipped, not the rig built above.
+            # Keep bind-pose actor when prop/environment bPoseAnimation codecs fail to decode.
             if animation is not None and animation.get("undecodable") and not animation.get("tracks"):
                 print(
                     f"[FF7R Cutscene] '{animation_name}' has no decodable animation "
@@ -1052,13 +1081,14 @@ def _load_cutscene_character_assets(
                 try:
                     if animation is None:
                         animation = session.animation_asset(virtual_path)
-                    animations.import_animation_asset(
+                    imported_action, *_ = animations.import_animation_asset(
                         armature_obj,
                         virtual_path,
                         animation,
                         replace_current_action=False,
                         scene=context.scene,
                     )
+                    existing_actions[virtual_path.casefold()] = imported_action
                     loaded_actions += 1
                 except Exception as exc:
                     print(
@@ -1105,8 +1135,9 @@ class FF7R_REBIRTH_OT_import_cutscene_game_packages(SQEX_LoggedOperator):
     )
     import_cameras: bpy.props.BoolProperty(name=strings.LABEL_IMPORT_CAMERAS, default=True)
     import_characters: bpy.props.BoolProperty(name=strings.LABEL_IMPORT_CHARACTERS, default=True)
+    import_effects: bpy.props.BoolProperty(name=strings.LABEL_NIAGARA_SYSTEMS, default=True)
 
-    _persisted_props = ("import_cameras", "import_lights", "import_characters", "always_cast_shadows")
+    _persisted_props = ("import_cameras", "import_lights", "import_characters", "import_effects", "always_cast_shadows")
 
     def invoke(self, context, _event):
         prefs = _preferences(context)
@@ -1137,6 +1168,7 @@ class FF7R_REBIRTH_OT_import_cutscene_game_packages(SQEX_LoggedOperator):
         layout.prop(self, "import_characters")
         layout.prop(self, "import_cameras")
         layout.prop(self, "import_lights")
+        layout.prop(self, "import_effects")
         layout.prop(self, "always_cast_shadows")
         layout.label(
             text=strings.LABEL_CAMERA_SEQUENCE_PACKAGES_INDEXED.format(count=(len(_VIRTUAL_CUTSCENES))),
@@ -1151,8 +1183,10 @@ class FF7R_REBIRTH_OT_import_cutscene_game_packages(SQEX_LoggedOperator):
         root = self.virtual_path.strip().replace("\\", "/").lstrip("/")
         if root.lower().endswith(".uasset"):
             root = root[:-7]
-        if root.casefold().endswith("_camera"):
-            root = root[:-7]
+        for suffix in ("_camera", "_effect"):
+            if root.casefold().endswith(suffix):
+                root = root[:-len(suffix)]
+                break
         if not root:
             report(self, {'ERROR'}, strings.MESSAGE_ENTER_A_CUTSCENE_ROOT_OR_CAMERA_PACKAGE_PATH)
             return {'CANCELLED'}
@@ -1161,6 +1195,7 @@ class FF7R_REBIRTH_OT_import_cutscene_game_packages(SQEX_LoggedOperator):
             "character": root + "_Character.uasset",
             "light": root + "_Light.uasset",
             "constraint": root + "_Constraint.uasset",
+            "effect": root + "_Effect.uasset",
         }
         cutscene_name = Path(root).name
         scene = context.scene
@@ -1171,8 +1206,12 @@ class FF7R_REBIRTH_OT_import_cutscene_game_packages(SQEX_LoggedOperator):
             game_root = bpy.path.abspath(prefs.rebirth_install_root)
             oodle_dll = bpy.path.abspath(prefs.oodle_dll)
             usmap_path = bpy.path.abspath(prefs.rebirth_usmap_path)
-            with PackageAssetSession(game_root, oodle_dll, usmap_path) as session,                     _active_collection(context, cutscene_collection):
+            with (
+                PackageAssetSession(game_root, oodle_dll, usmap_path) as session,
+                _active_collection(context, cutscene_collection),
+            ):
                 decoded = {}
+                resident_placements = [] if self.import_effects else None
                 requested_kinds = set()
                 if self.import_cameras or self.import_characters:
                     # Character strip placement uses camera cuts even when camera
@@ -1183,8 +1222,12 @@ class FF7R_REBIRTH_OT_import_cutscene_game_packages(SQEX_LoggedOperator):
                     requested_kinds.add("constraint")
                 if self.import_lights:
                     requested_kinds.add("light")
-                if not requested_kinds:
+                if not requested_kinds and not self.import_effects:
                     raise ValueError(strings.MESSAGE_SELECT_AT_LEAST_ONE_CUTSCENE_IMPORT_TYPE)
+                if self.import_effects:
+                    decoded["effect"] = effects.read_cutscene_effects(session, sequence_paths["effect"])
+                    if not requested_kinds and not decoded["effect"]:
+                        raise ValueError(f"No Niagara effect sequence could be read at '{sequence_paths['effect']}'.")
 
                 for kind in ("camera", "character", "light", "constraint"):
                     if kind not in requested_kinds:
@@ -1240,6 +1283,7 @@ class FF7R_REBIRTH_OT_import_cutscene_game_packages(SQEX_LoggedOperator):
                         decoded.get("character"),
                         Path(root).name,
                         prefs.map_scale_factor,
+                        resident_placements,
                     )
                     if loaded_rigs or loaded_actions:
                         print(
@@ -1247,13 +1291,37 @@ class FF7R_REBIRTH_OT_import_cutscene_game_packages(SQEX_LoggedOperator):
                             f"{loaded_actions} required animation(s)."
                         )
                     # Props are bound like actors but carry no animation, so the
-                    # rig loader above never sees them.
-                    _static_meshes, _skeletal_meshes = refresh_mesh_indices(
-                        game_root, oodle_dll, usmap_path)
-                    loaded_props = _load_cutscene_prop_assets(
-                        context, session, decoded.get("character"), cutscene_name,
-                        prefs.map_scale_factor, _skeletal_meshes, _static_meshes,
-                    )
+                    # rig loader above never sees them. Only look up mesh paths
+                    # when the sequence actually binds an unimported WE####_## prop.
+                    missing_props = [
+                        cid for cid in sorted(_cutscene_actor_ids(decoded.get("character"), cutscene_name))
+                        if _PROP_ID_PATTERN.match(cid) and context.scene.objects.get(cid) is None
+                    ]
+                    loaded_props = 0
+                    if missing_props:
+                        try:
+                            found = session.find_files(
+                                suffixes=[f"/{cid}.uasset" for cid in missing_props],
+                                check_export_types=True,
+                            )
+                            typed_files = found.get("typedFiles") or []
+                            _skeletal_meshes = [
+                                item["path"] for item in typed_files
+                                if any(str(t).casefold() in {"skeletalmesh", "uskeletalmesh"} or str(t).casefold().endswith(".skeletalmesh")
+                                       for t in (item.get("exportTypes") or ()))
+                            ]
+                            _static_meshes = [
+                                item["path"] for item in typed_files
+                                if any(str(t).casefold() in {"staticmesh", "ustaticmesh"} or str(t).casefold().endswith(".staticmesh")
+                                       for t in (item.get("exportTypes") or ()))
+                            ]
+                        except Exception:
+                            _static_meshes, _skeletal_meshes = refresh_mesh_indices(
+                                game_root, oodle_dll, usmap_path)
+                        loaded_props = _load_cutscene_prop_assets(
+                            context, session, decoded.get("character"), cutscene_name,
+                            prefs.map_scale_factor, _skeletal_meshes, _static_meshes,
+                        )
                     if loaded_props:
                         print(f"[FF7R Cutscene] Loaded {loaded_props} prop(s).")
                 cutscene_import.import_ue_cutscene_data(
@@ -1265,12 +1333,28 @@ class FF7R_REBIRTH_OT_import_cutscene_game_packages(SQEX_LoggedOperator):
                     import_characters=self.import_characters,
                     target_collection=cutscene_collection,
                     light_texture_loader=session,
+                    effect_data=decoded.get("effect"),
                 )
                 if self.import_characters:
                     attached_props = _apply_cutscene_prop_attachment_events(
                         context, decoded.get("attachment_events"))
                     if attached_props:
                         print(f"[FF7R Cutscene] Applied {attached_props} timed prop attachment(s).")
+                if resident_placements or decoded.get("effect"):
+                    try:
+                        with NiagaraSession(GamePaths(game_root, oodle_dll, usmap_path)) as niagara_session, \
+                                batch_niagara_visibility(context, niagara_session):
+                            scale = prefs.map_scale_factor
+                            imported_effects = effects.import_resident_effects(
+                                context, session, niagara_session, resident_placements, scale,
+                            )
+                            imported_effects += effects.import_cutscene_effects(
+                                context, niagara_session, decoded.get("effect") or (),
+                                cutscene_name, cutscene_collection, scale,
+                            )
+                            print(f"[FF7R Cutscene] Imported {imported_effects} Niagara effect placement(s).")
+                    except (OSError, RuntimeError, ValueError) as exc:
+                        print(f"[FF7R Cutscene] Niagara import failed: {exc}")
         except Exception as exc:
             print(f"[FF7R Cutscene] Import failed for '{root}':")
             traceback.print_exc()
@@ -1377,6 +1461,7 @@ def _execute_skeletal_meshes(self, context):
             raise ValueError(strings.MESSAGE_SELECT_AT_LEAST_ONE_SKELETALMESH_IN_THE_PACKAGE_BROWSER)
         vertex_count = triangle_count = weighted_count = influence_total = 0
         material_count = bound_count = bonamik_asset_count = 0
+        resident_placements = []
         # The import has to happen inside the session: building RMI
         # materials reads the material instance and streams its textures
         # back over the same gargoyle process, which must remain open.
@@ -1398,31 +1483,30 @@ def _execute_skeletal_meshes(self, context):
                         )
                     mesh_kdi_paths = _skeletal_mesh_kdi_paths(skeletal_mesh)
                     kdi_override = mesh_kdi_paths[0] if mesh_kdi_paths else ""
-                    result = bpy.ops.import_scene.ff7r_rebirth_skeleton_game_packages(
-                        virtual_path=skeleton_path,
-                        scale_factor=self.scale_factor,
-                        import_kdi=self.import_kdi,
-                        kdi_virtual_path_override=kdi_override,
-                        attachment_sockets=self.attachment_sockets,
-                        connect_bones=self.connect_bones,
-                        setup_naive_ik=self.setup_naive_ik,
-                        create_limbal_bone=self.create_limbal_bone,
-                        generate_mouth_controls=self.generate_mouth_controls,
-                        create_variant_bone_collections=self.create_variant_bone_collections,
-                        import_mesh_referenced_bones_only=(
-                            self.import_mesh_referenced_bones_only
-                        ),
-                        referenced_bone_names_json=json.dumps(
-                            skeletal_mesh.get("boneNames") or []
-                        ),
-                        face_y_forward=self.face_y_forward,
-                        preserve_ue_axis_order=self.preserve_ue_axis_order,
-                    )
-                    if result != {'FINISHED'}:
+                    try:
+                        armature_obj, *_notes = _import_skeleton_package(
+                            context,
+                            skeleton_path,
+                            session=session,
+                            scale_factor=self.scale_factor,
+                            import_kdi=self.import_kdi,
+                            import_secondary_kdi=True,
+                            kdi_virtual_path_override=kdi_override,
+                            attachment_sockets=self.attachment_sockets,
+                            connect_bones=self.connect_bones,
+                            setup_naive_ik=self.setup_naive_ik,
+                            create_limbal_bone=self.create_limbal_bone,
+                            generate_mouth_controls=self.generate_mouth_controls,
+                            create_variant_bone_collections=self.create_variant_bone_collections,
+                            import_mesh_referenced_bones_only=self.import_mesh_referenced_bones_only,
+                            referenced_bone_names_json=json.dumps(skeletal_mesh.get("boneNames") or []),
+                            face_y_forward=self.face_y_forward,
+                            preserve_ue_axis_order=self.preserve_ue_axis_order,
+                        )
+                    except Exception as exc:
                         raise RuntimeError(
                             strings.MESSAGE_BUILDING_THE_ASSOCIATED_SKELETON_FOR_FAILED.format(virtual_path=(virtual_path))
-                        )
-                    armature_obj = context.view_layer.objects.active
+                        ) from exc
                     if armature_obj is None or armature_obj.type != 'ARMATURE':
                         raise RuntimeError(strings.MESSAGE_COULD_NOT_IDENTIFY_THE_BUILT_ARMATURE)
                 obj, weighted_vertices, influence_count = import_skeletal_mesh_asset(
@@ -1441,6 +1525,9 @@ def _execute_skeletal_meshes(self, context):
                 influence_total += influence_count
                 material_count += len(obj.data.materials)
                 bound_count += int(armature_obj is not None)
+                resident = effects.resident_effects(session, virtual_path)
+                if resident:
+                    resident_placements.append((obj, armature_obj, skeletal_mesh.get("skeletonPath"), resident))
                 if bonamik_assets:
                     try:
                         bnm_storage.store_bnm_assets(
@@ -1454,6 +1541,16 @@ def _execute_skeletal_meshes(self, context):
                             f"  Warning: associated BNM data for '{virtual_path}' "
                             f"could not be stored: {exc}"
                         )
+            if resident_placements:
+                try:
+                    with NiagaraSession(GamePaths(game_root, oodle_dll, usmap_path)) as niagara_session, \
+                            batch_niagara_visibility(context, niagara_session):
+                        imported_effects = effects.import_resident_effects(
+                            context, session, niagara_session, resident_placements, self.scale_factor,
+                        )
+                        print(f"[FF7R SkeletalMesh] Imported {imported_effects} resident Niagara effect placement(s).")
+                except (OSError, RuntimeError, ValueError) as exc:
+                    print(f"[FF7R SkeletalMesh] Niagara import failed: {exc}")
     except Exception as exc:
         report(self, {'ERROR'}, strings.MESSAGE_PACKAGE_SKELETALMESH_IMPORT_FAILED.format(exc=(exc)))
         return {'CANCELLED'}
@@ -1782,6 +1879,7 @@ def _execute_package_umaps(self, context):
     skipped_total = 0
     unresolved_total = 0
     actor_created_total = 0
+    niagara_created_total = 0
     actor_missing_total: set[str] = set()
     decal_batch = []
     failures: list[tuple[str, str]] = []
@@ -1791,9 +1889,32 @@ def _execute_package_umaps(self, context):
     try:
         with tempfile.TemporaryDirectory(prefix="ff7r_mec_") as temp_dir:
             package_session = PackageAssetSession(game_root, oodle_dll, usmap_path, import_textures=self.import_textures, **texture_options(self))
+            niagara_session = None
+            fallback_niagara_assets = {}
+
+            def mounted_niagara():
+                nonlocal niagara_session
+                if niagara_session is None:
+                    niagara_session = effect_stack.enter_context(NiagaraSession(
+                        GamePaths(game_root, oodle_dll, usmap_path), import_textures=self.import_textures,
+                        **texture_options(self),
+                    ))
+                    effect_stack.enter_context(batch_niagara_visibility(context, niagara_session))
+                return niagara_session
+
+            def import_niagara(entry, collection, anchor):
+                nonlocal niagara_created_total
+                imported = effects.import_map_effect(
+                    context, mounted_niagara, entry, collection, anchor, self.scale_factor,
+                    fallback_niagara_assets.setdefault(collection.name, {}),
+                    actor_payload.get("niagaraNames", ()),
+                )
+                niagara_created_total += imported
+                return imported
+
             from ....formats.ue_map.loading_regions import validate_source
             validate_source(self, package_session)
-            with package_session:
+            with package_session, ExitStack() as effect_stack:
                 collision_resolver = (
                     collision.PackageCollisionResolver(package_session, self.scale_factor)
                     if self.import_models and self.import_collision and include_collision and
@@ -1849,9 +1970,12 @@ def _execute_package_umaps(self, context):
                                     pass
 
                             actor_payload = None
-                            if self.import_models or self.import_cameras or self.import_helpers or (self.import_lights and (self.import_point_lights or self.import_spot_lights or self.import_rect_lights or self.import_directional_lights or self.import_skylights)) or self.import_light_probes or self.recursive_import:
+                            if self.import_niagara or self.import_models or self.import_cameras or self.import_helpers or (self.import_lights and (self.import_point_lights or self.import_spot_lights or self.import_rect_lights or self.import_directional_lights or self.import_skylights)) or self.import_light_probes or self.recursive_import:
                                 try:
-                                    import_names, actor_payload = package_session.umap_data(virtual_path)
+                                    if self.import_niagara:
+                                        import_names, actor_payload = package_session.umap_data(virtual_path, include_niagara=True)
+                                    else:
+                                        import_names, actor_payload = package_session.umap_data(virtual_path)
                                 except Exception as actor_read_error:
                                     # Actor parsing is newer and less universal than
                                     # MEC; retain the established MEC import path.
@@ -1894,7 +2018,7 @@ def _execute_package_umaps(self, context):
                                     print(f"Package MEC import failed: {virtual_path}: {mec_error}")
 
                             actor_data = (actor_payload or {}).get("actors") or []
-                            if (self.import_models or self.import_cameras or self.import_helpers or self.import_lights or self.import_light_probes) and actor_data:
+                            if (self.import_niagara or self.import_models or self.import_cameras or self.import_helpers or self.import_lights or self.import_light_probes) and actor_data:
                                 try:
                                     actor_created, actor_missing = map_import.import_map_entries(
                                         actor_data,
@@ -1920,6 +2044,7 @@ def _execute_package_umaps(self, context):
                                         bake_light_parameters=self.bake_light_parameters,
                                         import_reflection_probes=self.import_light_probes,
                                         light_texture_loader=package_session,
+                                        niagara_importer=import_niagara if self.import_niagara else None,
                                         **landscape_options(self),
                                         **component_options(self),
                                     )
@@ -1965,8 +2090,10 @@ def _execute_package_umaps(self, context):
         message += strings.MESSAGE_STAGE_FAILURE_S.format(count=(len(failures)))
     if unresolved_total:
         message += strings.MESSAGE_UNRESOLVED_TEXTURE_PATH_S.format(unresolved_total=(unresolved_total))
-    if actor_created_total:
-        message += strings.MESSAGE_ACTOR_LIGHT_OBJECT_S.format(actor_created_total=(actor_created_total))
+    if standard_actor_count := actor_created_total - niagara_created_total:
+        message += strings.MESSAGE_ACTOR_LIGHT_OBJECT_S.format(actor_created_total=standard_actor_count)
+    if niagara_created_total:
+        message += strings.MESSAGE_NIAGARA_MAP_IMPORT_COUNT.format(count=niagara_created_total)
     if actor_missing_total:
         message += strings.MESSAGE_ACTOR_ASSET_S_UNAVAILABLE.format(count=(len(actor_missing_total)))
         missing_preview = sorted(actor_missing_total, key=str.casefold)
@@ -1990,6 +2117,10 @@ FF7R_REBIRTH_OT_import_mec_game_packages = make_package_map_importer(
     massive_environment=True,
     offset_faces_default=True,
     light_probes_default=False,
+    configuration_properties={"import_niagara": bpy.props.BoolProperty(
+        name=strings.LABEL_NIAGARA_SYSTEMS, default=False, description=strings.MAP_IMPORT_NIAGARA,
+    )},
+    persisted_configuration=("import_niagara",),
 )
 
 
@@ -2023,10 +2154,7 @@ class FF7R_REBIRTH_OT_import_kdi_game_packages(SQEX_LoggedOperator):
         default="YZX",
     )
 
-    # Deliberately excludes translation/scale axis order: those are re-derived
-    # from the active armature's coordinate profile below on every invoke, and
-    # persisting a stale value could silently pick the wrong convention for a
-    # different rig type.
+    # Exclude axis orders: derived from active armature on invoke to avoid stale conventions.
     _persisted_props = ("replace_previous_generated",)
 
     def invoke(self, context, _event):
@@ -2225,25 +2353,28 @@ def _import_secondary_kdi_passes(
     if armature and armature.type == "ARMATURE":
         coordinate_profile = armature.get(KDI_COORDINATE_PROFILE_PROPERTY, coordinate_profile)
     axis_order = coordinate_profile_axis_order(coordinate_profile)
+    from ....formats.kdi.drivers import import_kdi_asset_data
+
     imported, skipped = [], []
     for secondary_path, asset in secondary_assets:
         label = os.path.basename(secondary_path)
         try:
-            if not (asset and asset.get("Properties")):
+            if not (asset and asset.get("Properties")) or armature is None or armature.type != "ARMATURE":
                 skipped.append(label)
                 continue
-            path = os.path.join(temp_dir, label + ".json")
-            with open(path, "w", encoding="utf-8") as stream:
-                json.dump([asset], stream, ensure_ascii=False, indent=2)
-            result = bpy.ops.import_scene.sqex_kinedriver_json(
-                filepath=path,
+            import_kdi_asset_data(
+                bpy.context,
+                armature,
+                asset,
+                Path(label + ".json"),
                 replace_previous_generated=False,
                 additive=True,
                 translation_axis_order=axis_order,
                 scale_axis_order=axis_order,
                 coordinate_profile=coordinate_profile,
+                source_label=secondary_path,
             )
-            (imported if result == {'FINISHED'} else skipped).append(label)
+            imported.append(label)
         except Exception as exc:
             print(f"  Warning: secondary KDI '{secondary_path}' was not imported: {exc}")
             skipped.append(label)
@@ -2282,6 +2413,245 @@ def _restrict_skeleton_to_folder_mesh_bones(
     return _restrict_skeleton_to_referenced_bones(
         skeleton_asset, referenced_bones
     )
+
+
+def _resolve_kdi_paths_with_session(
+        session: PackageAssetSession,
+        kdi_virtual_path: str | None,
+        *,
+        import_secondary_kdi: bool,
+) -> tuple[str | None, list[str]]:
+    if not kdi_virtual_path or not kdi_virtual_path.casefold().endswith(".uasset"):
+        return None, []
+    try:
+        stem_prefix = kdi_virtual_path[:-len(".uasset")]
+        candidates = session.find_files(prefix=stem_prefix, suffix=".uasset").get("files") or []
+    except Exception:
+        return None, []
+    matched_main = next(
+        (path for path in candidates if path.casefold() == kdi_virtual_path.casefold()),
+        None,
+    )
+    secondary = (
+        _secondary_kdi_paths_for_main(matched_main or kdi_virtual_path, candidates)
+        if import_secondary_kdi
+        else []
+    )
+    return matched_main, secondary
+
+
+def _import_skeleton_package(
+        context,
+        virtual_path: str,
+        *,
+        session: PackageAssetSession | None = None,
+        armature_name: str = "",
+        scale_factor: float = 0.01,
+        connect_bones: bool = False,
+        attachment_sockets: str = ATTACHMENT_SOCKETS_BONES,
+        setup_naive_ik: bool = False,
+        create_limbal_bone: bool = True,
+        generate_mouth_controls: bool = False,
+        import_secondary_kdi: bool = True,
+        import_kdi: bool = False,
+        kdi_virtual_path_override: str = "",
+        referenced_bone_names_json: str = "",
+        create_variant_bone_collections: bool = True,
+        import_mesh_referenced_bones_only: bool = False,
+        face_y_forward: str = FACE_FORWARD_UNREAL,
+        preserve_ue_axis_order: bool = False,
+        warning_reporter=None,
+) -> tuple[bpy.types.Object, str, str, str, str]:
+    """Import one Rebirth Skeleton package (optionally reusing an already-open session)."""
+    prefs = _preferences(context)
+    kdi_override = kdi_virtual_path_override.strip().replace("\\", "/").lstrip("/")
+    requested_kdi = (
+        (kdi_override or _kdi_path_for_skeleton(virtual_path))
+        if import_kdi
+        else None
+    )
+
+    referenced_bone_names = set()
+    if referenced_bone_names_json.strip():
+        try:
+            decoded_bone_names = json.loads(referenced_bone_names_json)
+        except (TypeError, ValueError) as exc:
+            raise RuntimeError(
+                strings.MESSAGE_THE_SKELETALMESH_REFERENCESKELETON_BONE_LIST_IS_INVALID
+            ) from exc
+        if not isinstance(decoded_bone_names, list):
+            raise RuntimeError(
+                strings.MESSAGE_THE_SKELETALMESH_REFERENCESKELETON_BONE_LIST_IS_INVALID
+            )
+        referenced_bone_names = {
+            name for name in decoded_bone_names
+            if isinstance(name, str) and name
+        }
+
+    def _fetch(active_session: PackageAssetSession):
+        skeleton_asset = active_session.skeleton_asset(virtual_path)
+        kdi_virtual_path = None
+        secondary_kdi_paths: list[str] = []
+        if requested_kdi is not None:
+            kdi_virtual_path, secondary_kdi_paths = _resolve_kdi_paths_with_session(
+                active_session, requested_kdi, import_secondary_kdi=import_secondary_kdi
+            )
+        kdi_asset = None
+        secondary_kdi_assets: list[tuple[str, dict]] = []
+        if kdi_virtual_path is not None:
+            try:
+                kdi_asset = active_session.kdi_asset(kdi_virtual_path)
+            except Exception as exc:
+                print(f"  Warning: associated KDI '{kdi_virtual_path}' could not be fetched: {exc}")
+            for secondary_path in secondary_kdi_paths:
+                try:
+                    secondary_kdi_assets.append(
+                        (secondary_path, active_session.kdi_asset(secondary_path))
+                    )
+                except Exception as exc:
+                    print(f"  Warning: secondary KDI '{secondary_path}' could not be fetched: {exc}")
+        variant_bone_usage = None
+        family_search_path = _character_family_search_path(virtual_path)
+        needs_variant_usage = (
+            (
+                (create_variant_bone_collections and not import_mesh_referenced_bones_only)
+                or (import_mesh_referenced_bones_only and not referenced_bone_names)
+            )
+            and family_search_path is not None
+        )
+        if needs_variant_usage:
+            try:
+                variant_bone_usage = active_session.skeleton_bone_usage(
+                    virtual_path, family_search_path
+                )
+            except Exception as exc:
+                print(f"  Warning: variant bone usage could not be read: {exc}")
+        return skeleton_asset, kdi_virtual_path, kdi_asset, secondary_kdi_assets, variant_bone_usage
+
+    if session is not None:
+        skeleton_asset, kdi_virtual_path, kdi_asset, secondary_kdi_assets, variant_bone_usage = _fetch(session)
+    else:
+        with PackageAssetSession(
+            bpy.path.abspath(prefs.rebirth_install_root),
+            bpy.path.abspath(prefs.oodle_dll),
+            bpy.path.abspath(prefs.rebirth_usmap_path),
+        ) as owned_session:
+            skeleton_asset, kdi_virtual_path, kdi_asset, secondary_kdi_assets, variant_bone_usage = _fetch(owned_session)
+    if not skeleton_asset.get("bones"):
+        raise RuntimeError(strings.MESSAGE_THE_BRIDGE_RETURNED_NO_BONES_FOR_THIS_ASSET)
+    reduced_bone_note = ""
+    if import_mesh_referenced_bones_only:
+        if referenced_bone_names:
+            skeleton_asset, referenced_count, retained_count = (
+                _restrict_skeleton_to_referenced_bones(
+                    skeleton_asset, referenced_bone_names
+                )
+            )
+        else:
+            if not variant_bone_usage:
+                raise RuntimeError(
+                    strings.MESSAGE_MESH_BONE_USAGE_IS_UNAVAILABLE_CANNOT_MAKE_A_REDUCED_SKELETON
+                )
+            skeleton_asset, referenced_count, retained_count = (
+                _restrict_skeleton_to_folder_mesh_bones(
+                    skeleton_asset, variant_bone_usage, virtual_path
+                )
+            )
+        reduced_bone_note = (
+            strings.MESSAGE_RETAINED_HIERARCHY_BONE_S_FROM_MESH_REFERENCESKELETON_BONE_S.format(
+                retained_count=retained_count, referenced_count=referenced_count
+            )
+        )
+    skeleton_stem = os.path.basename(virtual_path)
+    if skeleton_stem.lower().endswith(".uasset"):
+        skeleton_stem = skeleton_stem[: -len(".uasset")]
+    socket_data = (
+        skeleton_asset.get("sockets") or []
+        if attachment_sockets != ATTACHMENT_SOCKETS_NONE
+        else []
+    )
+    armature_obj = build_armature_from_bones(
+        context,
+        armature_name.strip()
+        or skeleton_asset.get("name")
+        or skeleton_stem,
+        _bones_from_gargoyle(skeleton_asset),
+        socket_data,
+        scale_factor=scale_factor,
+        connect_bones=connect_bones,
+        create_socket_empties=(attachment_sockets == ATTACHMENT_SOCKETS_EMPTIES),
+        create_socket_bones=(attachment_sockets == ATTACHMENT_SOCKETS_BONES),
+        setup_naive_ik=setup_naive_ik,
+        create_limbal_bone=create_limbal_bone,
+        face_y_forward=_face_y_forward_enabled(face_y_forward),
+        preserve_ue_axis_order=preserve_ue_axis_order,
+    )
+    armature_obj[SKELETON_ASSET_PATH_PROPERTY] = virtual_path
+    armature_obj[KDI_COORDINATE_PROFILE_PROPERTY] = (
+        COORDINATE_PROFILE_SOURCE_AXES
+        if preserve_ue_axis_order
+        else COORDINATE_PROFILE_PACKAGE_SKELETON_ROLL_90
+    )
+
+    collection_note = ""
+    if variant_bone_usage and not import_mesh_referenced_bones_only:
+        created_collections = _create_variant_bone_collections(
+            armature_obj, variant_bone_usage
+        )
+        if created_collections:
+            bone_count = sum(created_collections.values())
+            collection_note = (
+                strings.MESSAGE_CREATED_VARIANT_BONE_COLLECTION_S_WITH_EXCLUSIVE_BONE_S.format(
+                    count=len(created_collections), bone_count=bone_count
+                )
+            )
+
+    kdi_note = ""
+    if kdi_asset and kdi_asset.get("Properties"):
+        from ....formats.kdi.drivers import import_kdi_asset_data
+
+        for obj in context.selected_objects:
+            obj.select_set(False)
+        context.view_layer.objects.active = armature_obj
+        armature_obj.select_set(True)
+        try:
+            _kdi_res, kdi_message = import_kdi_asset_data(
+                context,
+                armature_obj,
+                kdi_asset,
+                Path(os.path.basename(kdi_virtual_path) + ".json"),
+                replace_previous_generated=True,
+                translation_axis_order="XYZ" if preserve_ue_axis_order else "YZX",
+                scale_axis_order="XYZ" if preserve_ue_axis_order else "YZX",
+                coordinate_profile=(
+                    COORDINATE_PROFILE_SOURCE_AXES
+                    if preserve_ue_axis_order
+                    else COORDINATE_PROFILE_PACKAGE_SKELETON_ROLL_90
+                ),
+                source_label=kdi_virtual_path,
+            )
+            print(f"[Talisman INFO] {kdi_message}")
+            kdi_note = strings.MESSAGE_ALSO_IMPORTED_KDI_DRIVERS_FROM.format(kdi_virtual_path=kdi_virtual_path)
+            if secondary_kdi_assets:
+                kdi_note += _import_secondary_kdi_passes(
+                    secondary_kdi_assets,
+                    "",
+                )
+        except Exception as exc:
+            kdi_note = strings.MESSAGE_THE_ASSOCIATED_KDI_COULD_NOT_BE_IMPORTED_DC4D01E8.format(exc=exc)
+
+    mouth_note = ""
+    if generate_mouth_controls:
+        try:
+            mouth_count = generate_mouth_rig(context, armature_obj)
+            mouth_note = strings.MESSAGE_ADDED_JAW_CONTROL_FOR_MOUTH_BONES.format(mouth_count=mouth_count)
+            if armature_obj.get("sqex_lip_rig"):
+                mouth_note += strings.MESSAGE_AND_8_SMOOTH_LIP_HANDLES
+        except Exception as exc:
+            mouth_note = strings.MESSAGE_MOUTH_CONTROLS_SKIPPED
+            if warning_reporter is not None:
+                warning_reporter(strings.MESSAGE_MOUTH_CONTROLS_SKIPPED_4003C1E3.format(exc=exc))
+    return armature_obj, reduced_bone_note, collection_note, kdi_note, mouth_note
 
 
 class FF7R_REBIRTH_OT_import_skeleton_game_packages(SQEX_LoggedOperator):
@@ -2348,10 +2718,7 @@ class FF7R_REBIRTH_OT_import_skeleton_game_packages(SQEX_LoggedOperator):
         description=(
             strings.REBIRTH_SKELETON_IMPORT_KDI
         ),
-        # KineDriver has its own importer.  Keep this internal override for
-        # callers that intentionally assemble a full rig (for example, the
-        # cutscene importer), while the visible "Skeleton only" entry stays
-        # limited to the armature.
+        # Internal override for full-rig callers (e.g. cutscene importer); default is armature-only.
         default=False,
     )
     kdi_virtual_path_override: bpy.props.StringProperty(
@@ -2457,213 +2824,27 @@ class FF7R_REBIRTH_OT_import_skeleton_game_packages(SQEX_LoggedOperator):
             report(self, {'ERROR'}, strings.MESSAGE_CHOOSE_A_SKELETON_PATH_FROM_THE_PACKAGE_SEARCH_RESULTS)
             return {'CANCELLED'}
 
-        kdi_override = self.kdi_virtual_path_override.strip().replace("\\", "/").lstrip("/")
-        kdi_virtual_path = None
-        if self.import_kdi:
-            kdi_virtual_path = kdi_override or _kdi_path_for_skeleton(virtual_path)
-        secondary_kdi_paths: list[str] = []
-        if kdi_virtual_path is not None:
-            try:
-                if not _VIRTUAL_KDIS:
-                    refresh_kdi_index(
-                        bpy.path.abspath(prefs.rebirth_install_root),
-                        bpy.path.abspath(prefs.oodle_dll),
-                        bpy.path.abspath(prefs.rebirth_usmap_path),
-                    )
-                if self.import_secondary_kdi:
-                    secondary_kdi_paths = _secondary_kdi_paths_for_main(
-                        kdi_virtual_path, _VIRTUAL_KDIS
-                    )
-                if kdi_virtual_path not in _VIRTUAL_KDIS:
-                    kdi_virtual_path = None  # no matching KDI asset for this character
-            except Exception:
-                kdi_virtual_path = None  # non-fatal: proceed with the skeleton alone
-                secondary_kdi_paths = []
-
         try:
-            with tempfile.TemporaryDirectory(prefix="ff7r_skeleton_") as temp_dir:
-                session = PackageAssetSession(
-                    bpy.path.abspath(prefs.rebirth_install_root),
-                    bpy.path.abspath(prefs.oodle_dll),
-                    bpy.path.abspath(prefs.rebirth_usmap_path),
-                )
-                with session:
-                    skeleton_asset = session.skeleton_asset(virtual_path)
-                    kdi_asset = None
-                    secondary_kdi_assets: list[tuple[str, dict]] = []
-                    variant_bone_usage = None
-                    if kdi_virtual_path is not None:
-                        try:
-                            kdi_asset = session.kdi_asset(kdi_virtual_path)
-                        except Exception as exc:
-                            print(f"  Warning: associated KDI '{kdi_virtual_path}' could not be fetched: {exc}")
-                        # Fetch the secondary passes here too: the drivers are
-                        # built after this block, by which point the gargoyle
-                        # session has already been torn down.
-                        for secondary_path in secondary_kdi_paths:
-                            try:
-                                secondary_kdi_assets.append(
-                                    (secondary_path, session.kdi_asset(secondary_path))
-                                )
-                            except Exception as exc:
-                                print(f"  Warning: secondary KDI '{secondary_path}' could not be fetched: {exc}")
-                    referenced_bone_names = set()
-                    if self.referenced_bone_names_json.strip():
-                        try:
-                            decoded_bone_names = json.loads(
-                                self.referenced_bone_names_json
-                            )
-                        except (TypeError, ValueError) as exc:
-                            raise RuntimeError(
-                                strings.MESSAGE_THE_SKELETALMESH_REFERENCESKELETON_BONE_LIST_IS_INVALID
-                            ) from exc
-                        if not isinstance(decoded_bone_names, list):
-                            raise RuntimeError(
-                                strings.MESSAGE_THE_SKELETALMESH_REFERENCESKELETON_BONE_LIST_IS_INVALID
-                            )
-                        referenced_bone_names = {
-                            name for name in decoded_bone_names
-                            if isinstance(name, str) and name
-                        }
-                    family_search_path = _character_family_search_path(virtual_path)
-                    needs_variant_usage = (
-                        (
-                            self.create_variant_bone_collections
-                            and not self.import_mesh_referenced_bones_only
-                        )
-                        or (
-                            self.import_mesh_referenced_bones_only
-                            and not referenced_bone_names
-                        )
-                        and family_search_path is not None
-                    )
-                    if needs_variant_usage:
-                        try:
-                            variant_bone_usage = session.skeleton_bone_usage(
-                                virtual_path, family_search_path
-                            )
-                        except Exception as exc:
-                            # Collection organization is convenient metadata, not a
-                            # reason to throw away an otherwise valid skeleton import.
-                            print(f"  Warning: variant bone usage could not be read: {exc}")
-                if not skeleton_asset.get("bones"):
-                    raise RuntimeError(strings.MESSAGE_THE_BRIDGE_RETURNED_NO_BONES_FOR_THIS_ASSET)
-                reduced_bone_note = ""
-                if self.import_mesh_referenced_bones_only:
-                    if referenced_bone_names:
-                        skeleton_asset, referenced_count, retained_count = (
-                            _restrict_skeleton_to_referenced_bones(
-                                skeleton_asset, referenced_bone_names
-                            )
-                        )
-                    else:
-                        if not variant_bone_usage:
-                            raise RuntimeError(
-                                strings.MESSAGE_MESH_BONE_USAGE_IS_UNAVAILABLE_CANNOT_MAKE_A_REDUCED_SKELETON
-                            )
-                        skeleton_asset, referenced_count, retained_count = (
-                            _restrict_skeleton_to_folder_mesh_bones(
-                                skeleton_asset, variant_bone_usage, virtual_path
-                            )
-                        )
-                    reduced_bone_note = (
-                        strings.MESSAGE_RETAINED_HIERARCHY_BONE_S_FROM_MESH_REFERENCESKELETON_BONE_S.format(retained_count=(retained_count), referenced_count=(referenced_count))
-                    )
-                skeleton_stem = os.path.basename(virtual_path)
-                if skeleton_stem.lower().endswith(".uasset"):
-                    skeleton_stem = skeleton_stem[: -len(".uasset")]
-                socket_data = (
-                    skeleton_asset.get("sockets") or []
-                    if self.attachment_sockets != ATTACHMENT_SOCKETS_NONE
-                    else []
-                )
-                armature_obj = build_armature_from_bones(
-                    context,
-                    self.armature_name.strip()
-                    or skeleton_asset.get("name")
-                    or skeleton_stem,
-                    _bones_from_gargoyle(skeleton_asset),
-                    socket_data,
-                    scale_factor=self.scale_factor,
-                    connect_bones=self.connect_bones,
-                    create_socket_empties=(
-                        self.attachment_sockets == ATTACHMENT_SOCKETS_EMPTIES
-                    ),
-                    create_socket_bones=(
-                        self.attachment_sockets == ATTACHMENT_SOCKETS_BONES
-                    ),
-                    setup_naive_ik=self.setup_naive_ik,
-                    create_limbal_bone=self.create_limbal_bone,
-                    face_y_forward=_face_y_forward_enabled(self.face_y_forward),
-                    preserve_ue_axis_order=self.preserve_ue_axis_order,
-                )
-                armature_obj[SKELETON_ASSET_PATH_PROPERTY] = virtual_path
-                armature_obj[KDI_COORDINATE_PROFILE_PROPERTY] = (
-                    COORDINATE_PROFILE_SOURCE_AXES
-                    if self.preserve_ue_axis_order
-                    else COORDINATE_PROFILE_PACKAGE_SKELETON_ROLL_90
-                )
-
-                collection_note = ""
-                if variant_bone_usage and not self.import_mesh_referenced_bones_only:
-                    created_collections = _create_variant_bone_collections(
-                        armature_obj, variant_bone_usage
-                    )
-                    if created_collections:
-                        bone_count = sum(created_collections.values())
-                        collection_note = (
-                            strings.MESSAGE_CREATED_VARIANT_BONE_COLLECTION_S_WITH_EXCLUSIVE_BONE_S.format(count=(len(created_collections)), bone_count=(bone_count))
-                        )
-
-                kdi_note = ""
-                if kdi_asset and kdi_asset.get("Properties"):
-                    for obj in context.selected_objects:
-                        obj.select_set(False)
-                    context.view_layer.objects.active = armature_obj
-                    armature_obj.select_set(True)
-                    kdi_path = os.path.join(temp_dir, os.path.basename(kdi_virtual_path) + ".json")
-                    with open(kdi_path, "w", encoding="utf-8") as stream:
-                        json.dump([kdi_asset], stream, ensure_ascii=False, indent=2)
-                    try:
-                        kdi_result = bpy.ops.import_scene.sqex_kinedriver_json(
-                            filepath=kdi_path,
-                            replace_previous_generated=True,
-                            translation_axis_order=(
-                                "XYZ" if self.preserve_ue_axis_order else "YZX"
-                            ),
-                            scale_axis_order=(
-                                "XYZ" if self.preserve_ue_axis_order else "YZX"
-                            ),
-                            coordinate_profile=(
-                                COORDINATE_PROFILE_SOURCE_AXES
-                                if self.preserve_ue_axis_order
-                                else COORDINATE_PROFILE_PACKAGE_SKELETON_ROLL_90
-                            ),
-                        )
-                        kdi_note = (
-                            strings.MESSAGE_ALSO_IMPORTED_KDI_DRIVERS_FROM.format(kdi_virtual_path=(kdi_virtual_path))
-                            if kdi_result == {'FINISHED'}
-                            else strings.MESSAGE_THE_ASSOCIATED_KDI_COULD_NOT_BE_IMPORTED
-                        )
-                        if kdi_result == {'FINISHED'} and secondary_kdi_assets:
-                            kdi_note += _import_secondary_kdi_passes(
-                                secondary_kdi_assets,
-                                temp_dir,
-                            )
-                    except RuntimeError as exc:
-                        kdi_note = strings.MESSAGE_THE_ASSOCIATED_KDI_COULD_NOT_BE_IMPORTED_DC4D01E8.format(exc=(exc))
-                # Build after all KDI passes, and isolate an unsupported facial
-                # profile from the otherwise successful skeleton/mesh import.
-                mouth_note = ""
-                if self.generate_mouth_controls:
-                    try:
-                        mouth_count = generate_mouth_rig(context, armature_obj)
-                        mouth_note = strings.MESSAGE_ADDED_JAW_CONTROL_FOR_MOUTH_BONES.format(mouth_count=(mouth_count))
-                        if armature_obj.get("sqex_lip_rig"):
-                            mouth_note += strings.MESSAGE_AND_8_SMOOTH_LIP_HANDLES
-                    except Exception as exc:
-                        mouth_note = strings.MESSAGE_MOUTH_CONTROLS_SKIPPED
-                        report(self, {'WARNING'}, strings.MESSAGE_MOUTH_CONTROLS_SKIPPED_4003C1E3.format(exc=(exc)))
+            armature_obj, reduced_bone_note, collection_note, kdi_note, mouth_note = _import_skeleton_package(
+                context,
+                virtual_path,
+                armature_name=self.armature_name,
+                scale_factor=self.scale_factor,
+                connect_bones=self.connect_bones,
+                attachment_sockets=self.attachment_sockets,
+                setup_naive_ik=self.setup_naive_ik,
+                create_limbal_bone=self.create_limbal_bone,
+                generate_mouth_controls=self.generate_mouth_controls,
+                import_secondary_kdi=self.import_secondary_kdi,
+                import_kdi=self.import_kdi,
+                kdi_virtual_path_override=self.kdi_virtual_path_override,
+                referenced_bone_names_json=self.referenced_bone_names_json,
+                create_variant_bone_collections=self.create_variant_bone_collections,
+                import_mesh_referenced_bones_only=self.import_mesh_referenced_bones_only,
+                face_y_forward=self.face_y_forward,
+                preserve_ue_axis_order=self.preserve_ue_axis_order,
+                warning_reporter=lambda msg: report(self, {'WARNING'}, msg),
+            )
         except Exception as exc:
             report(self, {'ERROR'}, strings.MESSAGE_PACKAGE_SKELETON_IMPORT_FAILED.format(exc=(exc)))
             return {'CANCELLED'}

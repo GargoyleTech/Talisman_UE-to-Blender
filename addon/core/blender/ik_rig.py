@@ -160,16 +160,13 @@ def generate_limb_ik(armature):
                 length = (bend - start).length + (tip - bend).length
                 if min((bend - start).length, (tip - bend).length, axis.length) < 1e-6:
                     continue
-                # The solver ends at the lower bone's tail. Unusual rigs with a
-                # different endpoint need their own profile, not a rest-pose edit.
                 if (armature.pose.bones[names[1]].tail - tip).length > length * 1e-4:
                     continue
                 axis.normalize()
                 needs_seed = (bend - start).normalized().dot((tip - bend).normalized()) > .9999
                 direction = bend - start - axis * (bend - start).dot(axis)
                 if needs_seed:
-                    # Tiny rest-pose bends are unreliable: aim straight elbows back
-                    # and knees forward, respecting the chosen import facing axis.
+                    # Aim straight elbows back and knees forward in the rig's facing axis.
                     forward = Vector((0, -1, 0) if armature.get("sqex_face_forward") == "BLENDER" else (1, 0, 0))
                     preferred = forward * (-1 if end == "Hand" else 1)
                     direction = preferred - axis * preferred.dot(axis)
@@ -216,9 +213,7 @@ def generate_limb_ik(armature):
                         bone.color.palette = "THEME04" if side == "L" else "THEME01"
                 middle_bone = armature.pose.bones[names[1]]
                 if needs_seed:
-                    # An ordinary pose rotation disappears on Alt-R. Supply the
-                    # preferred bend through a constant additive transform instead,
-                    # so the solver receives it after every pose/animation reset.
+                    # Constant additive transform so Alt-R pose resets preserve the bend seed.
                     _add_preferred_bend(armature, middle_bone, root_name, seed)
                 end_bone = armature.pose.bones[names[2]]
                 constraint = armature.pose.bones[names[1]].constraints.new("IK")

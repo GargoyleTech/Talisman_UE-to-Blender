@@ -217,6 +217,21 @@ def _pbr_mapping(context, operator):
                 ] if channel_property else [parameter]
         if matches:
             mapping[slot] = matches
+    preferences = _preferences(context)
+    fallback = {}
+    for slot in ("albedo", "normal", "metalness", "roughness", "alpha", "emission"):
+        matches = sorted(
+            (match for match in preferences.pbr_slot_matches if match.slot == slot and match.parameter.strip()),
+            key=lambda match: match.priority,
+        ) if preferences is not None else ()
+        if matches:
+            fallback[slot] = [
+                {"parameter": match.parameter.strip(), "channel": match.channel}
+                if slot in ("metalness", "roughness", "alpha") else match.parameter.strip()
+                for match in matches
+            ]
+    if fallback:
+        mapping["_fallback"] = fallback
     return mapping
 
 

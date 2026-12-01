@@ -252,8 +252,13 @@ LOOSE_MAP_SCALE_FACTOR = ('Uniform scale factor applied to all positions (e.g. 0
 # Rebirth Import
 # -----------------------------------------------------------------------------
 
+# addon/formats/unreal_mesh/niagara.py (import_generic_unreal_niagara)
+GENERIC_NIAGARA_DESCRIPTION = ('Import cooked UE 4.26-5.7 Niagara particle systems as Geometry Nodes simulations, or recover their referenced meshes')
+GENERIC_NIAGARA_INDEX_DESCRIPTION = ('List NiagaraSystem assets in the selected game profile matching the optional path filter')
+
 # Niagara resource importer (games/rebirth/importers/niagara.py).
-REBIRTH_NIAGARA_DESCRIPTION = ('Import one of each Niagara mesh/material variant, using generic UE materials')
+REBIRTH_NIAGARA_DESCRIPTION = ('Import a Niagara effect or recover its referenced meshes, using generic UE materials')
+MAP_IMPORT_NIAGARA = 'Import placed Niagara effects from Rebirth maps and from streaming levels as they are loaded'
 REBIRTH_NIAGARA_VIRTUAL_PATH = ('Mounted Niagara system .uasset path or /Game object path for scripted imports')
 REBIRTH_NIAGARA_FOLDER = ('Limit the package-header scan to this folder or path text, then click Refresh Assets')
 REBIRTH_NIAGARA_REFRESH = ('Read Niagara system classes from package headers in the selected asset folder')

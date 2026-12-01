@@ -25,7 +25,7 @@ from ...core.blender.import_cache import (
 from ...core.bridge import gargoyle_command
 from ...core.profiles import GamePaths
 from .paths import _texture_package_path
-from .binary_geometry import load_binary_geometry
+from .binary_geometry import load_binary_animation, load_binary_geometry
 from ..ue_map.instance_geometry import load_map_instances
 
 
@@ -193,6 +193,8 @@ class PackageAssetSession:
         self.failed = 0
         self._import_datablocks = ImportCache()
         self._datablock_scope = None
+        self._animation_tempdir = None
+        self._texture_tempdir = None
         self.request_seconds = {}
         self.request_counts = {}
         self.bridge_restarts = 0
@@ -243,6 +245,12 @@ class PackageAssetSession:
         try:
             self._stop_process()
         finally:
+            if self._animation_tempdir is not None:
+                self._animation_tempdir.cleanup()
+                self._animation_tempdir = None
+            if self._texture_tempdir is not None:
+                self._texture_tempdir.cleanup()
+                self._texture_tempdir = None
             if self._datablock_scope is not None:
                 self._datablock_scope.__exit__(_exc_type, _exc, _traceback)
                 self._datablock_scope = None
@@ -344,13 +352,39 @@ class PackageAssetSession:
         )
 
     def animation_asset(self, asset_path: str, *, report_errors: bool = True) -> dict:
-        return (
+        if self._animation_tempdir is None:
+            self._animation_tempdir = tempfile.TemporaryDirectory(prefix="talisman_anim_")
+        directory = self._animation_tempdir.name
+        payload = (
             self.request(
-                {"action": "animation", "assetPath": asset_path},
+                {"action": "animation", "assetPath": asset_path, "animationOutput": directory},
                 report_errors=report_errors,
             ).get("animation")
             or {}
         )
+        return load_binary_animation(payload, directory)
+
+    def find_files(
+        self,
+        *,
+        prefix: str | None = None,
+        contains: str | None = None,
+        suffix: str | None = None,
+        suffixes: list[str] | tuple[str, ...] | None = None,
+        check_export_types: bool = False,
+    ) -> dict:
+        payload: dict[str, object] = {"action": "find_files"}
+        if prefix:
+            payload["prefix"] = prefix
+        if contains:
+            payload["contains"] = contains
+        if suffix:
+            payload["suffix"] = suffix
+        if suffixes:
+            payload["suffixes"] = list(suffixes)
+        if check_export_types:
+            payload["checkExportTypes"] = True
+        return self.request(payload)
 
     def static_mesh(self, asset_path: str) -> dict:
         return self._mesh_geometry("static_mesh", "staticMesh", asset_path)
@@ -361,11 +395,11 @@ class PackageAssetSession:
                                     "geometryOutput": directory}, report_errors=report_errors).get(field) or {}
             return load_binary_geometry(payload, directory)
 
-    def material_instance(self, asset_path: str) -> dict:
+    def material_instance(self, asset_path: str, *, report_errors: bool = True) -> dict:
         cache_key = asset_path.casefold()
         if cache_key not in self.material_cache:
             self.material_cache[cache_key] = (
-                self.request({"action": "material", "assetPath": asset_path}).get(
+                self.request({"action": "material", "assetPath": asset_path}, report_errors=report_errors).get(
                     "material"
                 )
                 or {}
@@ -425,12 +459,15 @@ class PackageAssetSession:
                                      "objectPath": info["objectPath"], "lod": lod, "landscapeOutput": directory})
             return load_landscape(response.get("landscape") or {}, directory)
 
-    def umap_data(self, asset_path: str) -> tuple[list[str | None], dict]:
-        return self._map_data("umap_data", asset_path)
+    def umap_data(self, asset_path: str, *, include_niagara=False) -> tuple[list[str | None], dict]:
+        return self._map_data("umap_data", asset_path, include_niagara=include_niagara)
 
-    def _map_data(self, action, asset_path):
+    def _map_data(self, action, asset_path, *, include_niagara=False):
         with tempfile.TemporaryDirectory(prefix="talisman_instances_") as directory:
-            response = self.request({"action": action, "assetPath": asset_path, "instanceOutput": directory})
+            request = {"action": action, "assetPath": asset_path, "instanceOutput": directory}
+            if include_niagara:
+                request["includeNiagara"] = True
+            response = self.request(request)
             actors = load_map_instances(response.get("umapActors") or {}, directory)
             return response.get("importNames") or [], actors
 
@@ -520,17 +557,20 @@ class PackageAssetSession:
             return existing
 
         temp_path = ""
-        temp_dir = None
         try:
             asset_path, image_name = _texture_package_path(
                 game_path, profile=self.profile
             )
-            # Blender records the source file's basename when packing an image,
-            # then uses that recorded name when the Blend file is unpacked. Give
-            # the gargoyle a disposable directory but retain the DDS's game name
-            # instead of NamedTemporaryFile's random ``tmp...`` basename.
-            temp_dir = tempfile.TemporaryDirectory(prefix="ff7r_texture_")
-            temp_path = os.path.join(temp_dir.name, f"{image_name}.dds")
+            # Reuse one session temp folder while retaining the DDS's game name
+            # so Blender records the game asset's basename when packing.
+            if self._texture_tempdir is None:
+                self._texture_tempdir = tempfile.TemporaryDirectory(prefix="ff7r_texture_")
+            temp_path = os.path.join(self._texture_tempdir.name, f"{image_name}.dds")
+            try:
+                if os.path.exists(temp_path):
+                    os.unlink(temp_path)
+            except OSError:
+                pass
             response = self.request(
                 {
                     "action": "texture",
@@ -550,6 +590,7 @@ class PackageAssetSession:
                 metadata={
                     "ue_virtual_path": game_path,
                     "ff7r_pixel_format": dds_info.get("pixelFormat", ""),
+                    **({"ue_texture_srgb": dds_info["srgb"]} if isinstance(dds_info.get("srgb"), bool) else {}),
                     "ue_texture_namespace": self.texture_namespace,
                     "ue_texture_mip_index": dds_info.get("mipIndex", -1),
                     "ue_max_texture_resolution": self.max_texture_resolution,
@@ -572,5 +613,8 @@ class PackageAssetSession:
             self.failed += 1
             return None
         finally:
-            if temp_dir is not None:
-                temp_dir.cleanup()
+            if temp_path:
+                try:
+                    os.unlink(temp_path)
+                except OSError:
+                    pass

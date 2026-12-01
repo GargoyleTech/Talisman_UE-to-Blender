@@ -1,28 +1,12 @@
-"""Generate the supplied R_Deform Along Curves UE v1 Geometry Nodes setup.
+"""Generate the R_Deform Along Curves UE v1 Geometry Nodes setup (Blender 5.0+).
 
-Reconstructed from ``example geometry nodes.blend``, object
-``sm_motorist_barriere_1.002``. The authored graph and bounds-aware normalization are built in Python;
-no .blend file, external object names or add-on imports are needed at runtime.
-The modifier values are the saved instance values, rather than group defaults.
-Normalize length uses (X - min X) / (max X - min X), with zero-size bounds
-handled by Blender's safe divide. The undeformed source passthrough is removed.
-Redundant joins and zero subtraction are bypassed; four multiply/scale-and-add
-pairs use Vector Math Multiply Add nodes.
-Subdivision is deliberately excluded as requested.
-Rotate axis? is initialized from the retained Unreal forward axis. The average
-saved endpoint scales initialize an editable XYZ Scale modifier input. Scale
-is applied to source geometry before deformation and length normalization.
-The per-segment component-frame implementation remains an opt-in script path;
-ordinary imports have no segment data modifier or attribute dependency.
-Endpoint roll initializes editable curve tilt; cross-section offset remains
-retained metadata. Two-point spans use cubic-parameter sampling for both their
-shape and tilt, with curve-space frames transformed after deformation.
+Builds the node group and bounds-aware normalization directly in Python with no
+external .blend or add-on imports required at runtime. Uses retained Unreal forward
+axes and averaged endpoint scales for modifier inputs, with an opt-in per-segment
+profile path.
 
-Run this file in Blender's Text Editor after a Talisman spline-mesh import to
-place each mesh at its curve's world origin with its own rotation/scale, then
-attach the setup. This also repairs older curve-parented imports. For explicit objects use
-``attach_modifier(mesh_object, curves_object)``. Blender 5.0+ is required by the
-authored bundle nodes. Repeated calls reuse the generated group and modifiers.
+Run standalone in Blender's Text Editor to attach or repair spline-mesh imports,
+or call ``attach_modifier(mesh_object, curves_object)``.
 """
 
 import hashlib

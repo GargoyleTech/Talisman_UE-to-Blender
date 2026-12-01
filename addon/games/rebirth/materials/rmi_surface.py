@@ -687,10 +687,7 @@ def build_material(
         try:
             still_valid = cached.name in bpy.data.materials
         except ReferenceError:
-            # _MATERIAL_CACHE is module-level and outlives File > New (only an
-            # addon reload/Blender restart clears it), so a cached entry can be
-            # a Material from a file that no longer exists. Reading .name on
-            # its freed RNA struct is itself what raises here.
+            # Module-level cache outlives File > New; reading .name detects freed RNA structs.
             still_valid = False
         if still_valid:
             # Cached graphs can predate this output branch. Do not reapply

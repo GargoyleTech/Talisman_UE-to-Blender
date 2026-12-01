@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from ...language import strings
 
+from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -16,6 +17,7 @@ from ...core.blender.mesh_geometry import populate_triangle_mesh
 from ...core.blender.material_nodes import apply_world_grid_material, is_world_grid_material
 
 from ..mec.parser import offset_opposite_face_geometry, scaled_opposite_face_offset
+from .binary_geometry import SkinWeights
 from .options import (
     OFFSET_FACES_BAKED,
     OFFSET_FACES_MODIFIER,
@@ -109,17 +111,7 @@ def _static_mesh_material(name: str, virtual_path: str, namespace: str = "", cac
 
 
 def _apply_face_y_forward(vectors: np.ndarray) -> np.ndarray:
-    """Rotate an (N, 3) array of already-UE-mirrored Blender vectors -90 deg about Z.
-
-    The base UE->Blender conversion elsewhere in this module is the mirror
-    ``(X, -Y, Z)``. Composing a further -90 degree Z rotation on top of that
-    mirror algebraically reduces to swapping the mirrored X/Y columns and
-    negating the new Y (see ``face_y_forward`` in ``skeleton/importer.py`` for
-    the same identity applied to bones). It is a pure rotation stacked on the
-    existing mirror, so it is safe to apply identically to positions, normals,
-    and tangents -- the overall handedness flip (needed for the tangent sign)
-    is unchanged.
-    """
+    """Rotate UE-mirrored (N, 3) vectors -90 deg about Z without changing handedness."""
     swapped = vectors[:, [1, 0, 2]].copy()
     swapped[:, 1] *= -1.0
     return swapped
@@ -336,9 +328,7 @@ def import_static_mesh_asset(
         if initialize_object:
             hooks.initialize_object(obj)
         if offset_mode == OFFSET_FACES_MODIFIER:
-            # Use the same implementation as Object > Retrilogy tools >
-            # Find Opposite Faces so the generated vertex group, material mask,
-            # and Alpha Displace modifier stay identical.
+            # Keep vertex group, mask, and modifier identical to Object > Talisman > Fix Z-Fighting.
             from ...core.blender.z_fighting import MESH_OT_find_opposite_faces
 
             if MESH_OT_find_opposite_faces.process_object(obj):
@@ -433,22 +423,50 @@ def bind_skeletal_mesh_object(
         }
         weighted_vertices = 0
         influence_count = 0
-        for vertex_index, influences in enumerate(weights):
-            has_weight = False
-            for influence in influences:
-                if len(influence) != 2:
-                    continue
-                bone_index, weight = int(influence[0]), float(influence[1])
-                if weight <= 0.0 or not 0 <= bone_index < len(bone_names):
-                    continue
-                group = vertex_groups.get(bone_names[bone_index])
-                if group is None:
-                    continue
-                group.add([vertex_index], weight, "REPLACE")
-                has_weight = True
-                influence_count += 1
-            if has_weight:
-                weighted_vertices += 1
+        if isinstance(weights, SkinWeights) and len(weights.pairs) > 0:
+            group_by_index = [vertex_groups.get(name) if name else None for name in bone_names]
+            counts = np.diff(weights.offsets)
+            v_idx = np.repeat(np.arange(len(weights), dtype=np.int32), counts)
+            b_idx = weights.pairs[:, 0].astype(np.int32)
+            w_val = weights.pairs[:, 1]
+            valid_bones = np.fromiter((g is not None for g in group_by_index), dtype=bool, count=len(group_by_index))
+            in_range = (w_val > 0.0) & (b_idx >= 0) & (b_idx < len(group_by_index))
+            valid = in_range.copy()
+            valid[in_range] = valid_bones[b_idx[in_range]]
+            v_valid = v_idx[valid]
+            b_valid = b_idx[valid]
+            w_valid = w_val[valid]
+            influence_count = int(len(v_valid))
+            if influence_count > 0:
+                weighted_vertices = int(np.count_nonzero(np.bincount(v_valid, minlength=len(weights))))
+                # Check if any (vertex, bone) pair repeats (last occurrence wins for REPLACE).
+                vb = v_valid.astype(np.int64) * len(group_by_index) + b_valid
+                if len(vb) != len(np.unique(vb)):
+                    for vertex_index, bi, wi in zip(v_valid.tolist(), b_valid.tolist(), w_valid.tolist()):
+                        group_by_index[bi].add([vertex_index], wi, "REPLACE")
+                else:
+                    buckets = defaultdict(list)
+                    for vertex_index, bi, wi in zip(v_valid.tolist(), b_valid.tolist(), w_valid.tolist()):
+                        buckets[(bi, wi)].append(vertex_index)
+                    for (bi, wi), verts in buckets.items():
+                        group_by_index[bi].add(verts, wi, "REPLACE")
+        else:
+            for vertex_index, influences in enumerate(weights):
+                has_weight = False
+                for influence in influences:
+                    if len(influence) != 2:
+                        continue
+                    bone_index, weight = int(influence[0]), float(influence[1])
+                    if weight <= 0.0 or not 0 <= bone_index < len(bone_names):
+                        continue
+                    group = vertex_groups.get(bone_names[bone_index])
+                    if group is None:
+                        continue
+                    group.add([vertex_index], weight, "REPLACE")
+                    has_weight = True
+                    influence_count += 1
+                if has_weight:
+                    weighted_vertices += 1
 
     if armature_obj is not None:
         if armature_obj.type != "ARMATURE":

@@ -8,6 +8,7 @@ import math
 from typing import Iterable
 
 import bpy
+import numpy as np
 from mathutils import Matrix, Quaternion, Vector
 
 from ....core.blender.animation import (
@@ -50,12 +51,7 @@ def _quaternion(value: Iterable[float]) -> Quaternion:
     return result
 
 
-# skeleton/importer.py frames each edit bone by aiming Blender's +Y down Unreal's
-# local +X, aligning +Z to Unreal's +Z, then adding a 90 degree roll.  The net
-# effect is a single constant change of basis: a package bone's ``matrix_local``
-# equals the UE-converted armature-space bind matrix that the importer composes,
-# times this rotation.  Derived by replaying that framing on synthetic bind
-# matrices; identical for every bone to within 2e-6.
+# Constant change-of-basis matching skeleton/importer.py's bone framing (90 deg roll).
 DISPLAY_CORRECTION = Matrix((
     (0.0, 1.0, 0.0, 0.0),
     (0.0, 0.0, -1.0, 0.0),
@@ -75,24 +71,9 @@ LEGACY_PRESERVED_AXIS_CORRECTION = Matrix((
 PRESERVED_AXIS_CORRECTION = Matrix.Identity(4)
 PRESERVED_AXIS_CORRECTION_INVERSE = PRESERVED_AXIS_CORRECTION.inverted()
 
-# The root track ("Trans") is not a bone-parented transform: its translation is
-# the actor's world placement (thousands of centimetres from the origin for a
-# cutscene clip, zero for a local action clip).  It is a component-to-world
-# placement, so it does not carry the 90 degree display roll that
-# skeleton/importer.py adds to each *bone's* frame, and applying that roll to it
-# lays the whole character on its side -- hip-to-head pointing down world +X
-# instead of +Z.  Undoing the roll is a -90 degree turn about the bone's own Y.
-#
-# That still left the character yawed 90 degrees, because the track's rotation is
-# not neutral either: its rest value is 120 degrees about UE (-1, 1, -1)/sqrt(3)
-# -- the value every frame of a clip without root motion carries, and the value
-# root-motion clips animate away from.  A correct conversion has to send that
-# rest value back to the bone's own rest frame, leaving an identity pose basis
-# for a clip that does not move the root.  Solving ``R_rest @ C == matrix_local``
-# for a Trans bone whose bind is the identity (so ``matrix_local`` is exactly
-# DISPLAY_CORRECTION) gives the -90 Y turn above followed by a further 90 degrees
-# about the bone's own X -- the axis that, for this bone, is world -Z, which is
-# why the error read as a pure yaw with the character otherwise upright.
+# Root track ("Trans") carries world placement without the bone display roll, and its
+# neutral rest rotation is 120 deg about UE (-1, 1, -1)/sqrt(3). Undo the roll (-90 deg Y)
+# then cancel the rest rotation (+90 deg X) so static root tracks have identity pose basis.
 ROOT_TRACK_CORRECTION = (
     Matrix.Rotation(math.radians(-90.0), 4, "Y")
     @ Matrix.Rotation(math.radians(90.0), 4, "X")
@@ -114,6 +95,69 @@ def _rest_local_matrix(bone: bpy.types.Bone) -> Matrix:
     if bone.parent is None:
         return bone.matrix_local.copy()
     return bone.parent.matrix_local.inverted_safe() @ bone.matrix_local
+
+
+def _quat_mul_left_np(a: Quaternion, q: np.ndarray) -> np.ndarray:
+    """Multiply scalar quaternion a (w,x,y,z) on the left of (N, 4) array q."""
+    aw, ax, ay, az = float(a.w), float(a.x), float(a.y), float(a.z)
+    qw, qx, qy, qz = q[:, 0], q[:, 1], q[:, 2], q[:, 3]
+    out = np.empty_like(q)
+    out[:, 0] = aw * qw - ax * qx - ay * qy - az * qz
+    out[:, 1] = aw * qx + ax * qw + ay * qz - az * qy
+    out[:, 2] = aw * qy - ax * qz + ay * qw + az * qx
+    out[:, 3] = aw * qz + ax * qy - ay * qx + az * qw
+    return out
+
+
+def _quat_mul_right_np(q: np.ndarray, b: Quaternion) -> np.ndarray:
+    """Multiply (N, 4) array q by scalar quaternion b (w,x,y,z) on the right."""
+    bw, bx, by, bz = float(b.w), float(b.x), float(b.y), float(b.z)
+    qw, qx, qy, qz = q[:, 0], q[:, 1], q[:, 2], q[:, 3]
+    out = np.empty_like(q)
+    out[:, 0] = qw * bw - qx * bx - qy * by - qz * bz
+    out[:, 1] = qw * bx + qx * bw + qy * bz - qz * by
+    out[:, 2] = qw * by - qx * bz + qy * bw + qz * bx
+    out[:, 3] = qw * bz + qx * by - qy * bx + qz * bw
+    return out
+
+
+def _blender_basis_values_rigid_np(
+        t_ue: np.ndarray,
+        r_ue: np.ndarray,
+        basis_prefix: Matrix,
+        display_target: Matrix,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Vectorized equivalent of _blender_basis_values for unit-scale rigid tracks."""
+    n = t_ue.shape[0]
+    t_bl = np.empty((n, 3), dtype=np.float64)
+    t_bl[:, 0] = t_ue[:, 0] * 0.01
+    t_bl[:, 1] = t_ue[:, 1] * -0.01
+    t_bl[:, 2] = t_ue[:, 2] * 0.01
+    r_p = np.array(basis_prefix.to_3x3(), dtype=np.float64)
+    p_p = np.array(basis_prefix.translation, dtype=np.float64)
+    translations = t_bl @ r_p.T + p_p
+
+    q_bl = np.empty((n, 4), dtype=np.float64)
+    q_bl[:, 0] = r_ue[:, 3]
+    q_bl[:, 1] = -r_ue[:, 0]
+    q_bl[:, 2] = r_ue[:, 1]
+    q_bl[:, 3] = -r_ue[:, 2]
+    norms = np.linalg.norm(q_bl, axis=1, keepdims=True)
+    zero_mask = (norms[:, 0] <= 1e-12)
+    if np.any(zero_mask):
+        q_bl[zero_mask] = (1.0, 0.0, 0.0, 0.0)
+        norms[zero_mask] = 1.0
+    q_bl /= norms
+
+    q_p = basis_prefix.to_quaternion()
+    q_d = display_target.to_quaternion()
+    rotations = _quat_mul_right_np(_quat_mul_left_np(q_p, q_bl), q_d)
+    r_norms = np.linalg.norm(rotations, axis=1, keepdims=True)
+    r_norms = np.where(r_norms > 1e-12, r_norms, 1.0)
+    rotations /= r_norms
+
+    scales = np.ones((n, 3), dtype=np.float64)
+    return translations, rotations, scales
 
 
 def _blender_basis_values(
@@ -255,38 +299,34 @@ def import_animation_asset(
     display_correction, display_correction_inverse, root_display_correction = (
         _display_corrections_for_armature(armature)
     )
+    num_frames = int(animation.get("numFrames") or 1)
     for track in animation.get("tracks") or []:
         bone_name = track.get("boneName")
         bone = armature.data.bones.get(bone_name) if bone_name else None
         if bone is None:
             skipped_bones += 1
             continue
-        source_translations = list(track.get("translations") or [])
-        source_rotations = list(track.get("rotations") or [])
-        source_scales = list(track.get("scales") or [])
-        num_frames = int(animation.get("numFrames") or 1)
-        translation_frames = _key_times(
-            source_translations, list(track.get("translationFrames") or []), num_frames
+        raw_t = track.get("translations")
+        raw_r = track.get("rotations")
+        raw_s = track.get("scales")
+        bind_t_raw = track.get("bindTranslation")
+        bind_r_raw = track.get("bindRotation")
+        bind_s_raw = track.get("bindScale")
+        bind_translation = (
+            Vector((float(bind_t_raw[0]), float(bind_t_raw[1]), float(bind_t_raw[2])))
+            if bind_t_raw is not None and len(bind_t_raw) >= 3
+            else Vector((0.0, 0.0, 0.0))
         )
-        rotation_frames = _key_times(
-            source_rotations, list(track.get("rotationFrames") or []), num_frames
+        bind_rotation = (
+            (float(bind_r_raw[0]), float(bind_r_raw[1]), float(bind_r_raw[2]), float(bind_r_raw[3]))
+            if bind_r_raw is not None and len(bind_r_raw) >= 4
+            else (0.0, 0.0, 0.0, 1.0)
         )
-        scale_frames = _key_times(
-            source_scales, list(track.get("scaleFrames") or []), num_frames
+        bind_scale = (
+            Vector((float(bind_s_raw[0]), float(bind_s_raw[1]), float(bind_s_raw[2])))
+            if bind_s_raw is not None and len(bind_s_raw) >= 3
+            else Vector((1.0, 1.0, 1.0))
         )
-        source_frames = sorted(set(translation_frames + rotation_frames + scale_frames))
-        if not source_frames:
-            continue
-        bind_translation = _vector(track.get("bindTranslation") or (), (0.0, 0.0, 0.0))
-        bind_rotation = tuple(track.get("bindRotation") or (0.0, 0.0, 0.0, 1.0))
-        bind_scale = _vector(track.get("bindScale") or (), (1.0, 1.0, 1.0))
-        sample_translation = _vector_sampler(
-            source_translations, translation_frames, bind_translation
-        )
-        sample_rotation = _ue_quaternion_sampler(
-            source_rotations, rotation_frames, bind_rotation
-        )
-        sample_scale = _vector_sampler(source_scales, scale_frames, bind_scale)
         bind_matrix = Matrix.LocRotScale(
             _ue_location(bind_translation), _quaternion(bind_rotation), bind_scale
         )
@@ -294,25 +334,93 @@ def import_animation_asset(
         display_target = (
             root_display_correction if bone.parent is None else display_correction
         )
+
+        # Fast vectorized path when T/R/S share uniform sample frames (all Rebirth ACL clips).
+        uniform = bool(track.get("_uniformFrames"))
+        t_arr = r_arr = s_arr = source_frames = None
+        if uniform and raw_t is not None and raw_r is not None and raw_s is not None and len(raw_t) > 0:
+            t_arr = np.asarray(raw_t, dtype=np.float64)
+            r_arr = np.asarray(raw_r, dtype=np.float64)
+            s_arr = np.asarray(raw_s, dtype=np.float64)
+            source_frames = track.get("translationFrames")
+            if source_frames is None or len(source_frames) != len(t_arr):
+                source_frames = np.arange(len(t_arr), dtype=np.float64)
+        else:
+            source_translations = list(raw_t) if raw_t is not None and len(raw_t) > 0 else []
+            source_rotations = list(raw_r) if raw_r is not None and len(raw_r) > 0 else []
+            source_scales = list(raw_s) if raw_s is not None and len(raw_s) > 0 else []
+            raw_tf = track.get("translationFrames")
+            raw_rf = track.get("rotationFrames")
+            raw_sf = track.get("scaleFrames")
+            translation_frames = _key_times(
+                source_translations, list(raw_tf) if raw_tf is not None and len(raw_tf) > 0 else [], num_frames
+            )
+            rotation_frames = _key_times(
+                source_rotations, list(raw_rf) if raw_rf is not None and len(raw_rf) > 0 else [], num_frames
+            )
+            scale_frames = _key_times(
+                source_scales, list(raw_sf) if raw_sf is not None and len(raw_sf) > 0 else [], num_frames
+            )
+            if (source_translations and len(source_translations) == len(source_rotations) == len(source_scales)
+                    and translation_frames == rotation_frames == scale_frames):
+                uniform = True
+                t_arr = np.asarray(source_translations, dtype=np.float64)
+                r_arr = np.asarray(source_rotations, dtype=np.float64)
+                s_arr = np.asarray(source_scales, dtype=np.float64)
+                source_frames = translation_frames
+            else:
+                source_frames = sorted(set(translation_frames + rotation_frames + scale_frames))
+                if not source_frames:
+                    continue
+
         worst_rest_error = max(worst_rest_error, _rest_convention_error(
             bone,
             bind_matrix,
             forward_rotation,
             display_correction,
         ))
-        bases = [
-            _blender_basis_values(
-                sample_translation(frame),
-                sample_rotation(frame),
-                sample_scale(frame),
-                basis_prefix,
-                display_target,
+        unit_bind_scale = (
+            abs(bind_scale.x - 1.0) <= 1e-6
+            and abs(bind_scale.y - 1.0) <= 1e-6
+            and abs(bind_scale.z - 1.0) <= 1e-6
+        )
+        if (uniform and unit_bind_scale
+                and t_arr.ndim == 2 and t_arr.shape[1] == 3
+                and r_arr.ndim == 2 and r_arr.shape[1] == 4
+                and s_arr.ndim == 2 and s_arr.shape[1] == 3
+                and bool(np.all(np.abs(s_arr - 1.0) <= 1e-6))):
+            translations, rotations, scales = _blender_basis_values_rigid_np(
+                t_arr, r_arr, basis_prefix, display_target
             )
-            for frame in source_frames
-        ]
-        translations = [tuple(basis[0]) for basis in bases]
-        rotations = [tuple(basis[1]) for basis in bases]
-        scales = [tuple(basis[2]) for basis in bases]
+        elif uniform:
+            bases = [
+                _blender_basis_values(t_row, r_row, s_row, basis_prefix, display_target)
+                for t_row, r_row, s_row in zip(t_arr.tolist(), r_arr.tolist(), s_arr.tolist())
+            ]
+            translations = [tuple(basis[0]) for basis in bases]
+            rotations = [tuple(basis[1]) for basis in bases]
+            scales = [tuple(basis[2]) for basis in bases]
+        else:
+            sample_translation = _vector_sampler(
+                source_translations, translation_frames, bind_translation
+            )
+            sample_rotation = _ue_quaternion_sampler(
+                source_rotations, rotation_frames, bind_rotation
+            )
+            sample_scale = _vector_sampler(source_scales, scale_frames, bind_scale)
+            bases = [
+                _blender_basis_values(
+                    sample_translation(frame),
+                    sample_rotation(frame),
+                    sample_scale(frame),
+                    basis_prefix,
+                    display_target,
+                )
+                for frame in source_frames
+            ]
+            translations = [tuple(basis[0]) for basis in bases]
+            rotations = [tuple(basis[1]) for basis in bases]
+            scales = [tuple(basis[2]) for basis in bases]
         path = f'pose.bones["{bone.name}"]'
         key_count += _insert_keys(new_curve, bone.name, path + ".location", translations,
                                   source_frames, frame_scale, start_frame)

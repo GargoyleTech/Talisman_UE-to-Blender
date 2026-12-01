@@ -765,6 +765,12 @@ def register_component_object(
         return
     props = entry.get("Properties") or {}
     obj["ue_receives_decals"] = lights.bool_or_default(props.get("bReceivesDecals"), True)
+    outer = entry.get("Outer")
+    name = entry.get("Name")
+    if isinstance(outer, dict) and isinstance(name, str):
+        path = outer.get("ObjectPath")
+        if isinstance(path, str) and path.startswith("/"):
+            obj["ue_component_object_path"] = f"{path}.{name}"
     for key in _entry_component_reference_keys(entry):
         component_objects[key] = obj
 
@@ -1288,6 +1294,40 @@ def process_deferred_attach(
         _apply_deferred_parent_transform(child_obj, props, target_instance, location_scale)
 
 
+def _resolve_niagara_map_parents(scene, component_objects):
+    """Attach pending Niagara anchors to components now present in this scene."""
+    if not scene.get("ue_pending_niagara_parents"):
+        return
+    paths = {path.casefold(): obj for obj in scene.objects
+             if (path := obj.get("ue_component_object_path"))}
+    unresolved = False
+    for anchor in scene.objects:
+        if not (serialized := anchor.get("ue_niagara_pending_attachment")):
+            continue
+        try:
+            props, scale = json.loads(serialized)
+        except (TypeError, ValueError):
+            del anchor["ue_niagara_pending_attachment"]
+            continue
+        reference = props["AttachParent"]
+        path = reference.get("ObjectPath") or ""
+        full_path = path.startswith("/") and not path.rsplit(".", 1)[-1].isdigit()
+        parent = paths.get(path.casefold()) if full_path else resolve_attach_parent_object(
+            props, component_objects, anchor.name, report_missing=False, allow_scene_lookup=False)
+        if parent is None or parent == anchor or parent in anchor.children_recursive:
+            unresolved = True
+            continue
+        anchor.matrix_parent_inverse = Matrix.Identity(4)
+        socket = props.get("AttachSocketName")
+        if socket not in (None, "", "None"):
+            targets = dict.fromkeys(_object_reference_lookup_keys(reference), parent)
+            process_deferred_attach(anchor, props, socket, scale, targets, allow_scene_lookup=False)
+        else:
+            apply_deferred_object_parent(anchor, props, parent, scale)
+        del anchor["ue_niagara_pending_attachment"]
+    scene["ue_pending_niagara_parents"] = unresolved
+
+
 def create_static_mesh_instance_from_datablock(
     mesh: bpy.types.Mesh,
     name: str,
@@ -1495,7 +1535,10 @@ def create_package_skeletal_mesh_instance(
     mesh_obj = None
     try:
         if asset.armature is not None:
+            from ...core.blender.skeletons import FACE_FORWARD_PROPERTY, FACE_FORWARD_UNREAL
+
             armature_obj = bpy.data.objects.new(name, asset.armature)
+            armature_obj[FACE_FORWARD_PROPERTY] = asset.armature.get(FACE_FORWARD_PROPERTY, FACE_FORWARD_UNREAL)
             armature_obj.location = loc
             armature_obj.rotation_mode = "XYZ"
             armature_obj.rotation_euler = rot
@@ -1707,6 +1750,7 @@ def import_map_entries(
     import_collision: bool = False,
     collision_mesh_resolver=None,
     decal_batch=None,
+    niagara_importer=None,
 ) -> tuple[int, set[str]]:
     """Create requested Blender models and lights from package-decoded UMAP entries."""
     location_scale = _float_or_default(location_scale, 0.01)
@@ -1852,6 +1896,7 @@ def import_map_entries(
     pending_parent_attaches: list[tuple[bpy.types.Object, dict, str]] = []
     pending_attaches: list[tuple[bpy.types.Object, dict, str]] = []
     pending_light_attaches: list[tuple[bpy.types.Object, dict, str]] = []
+    pending_niagara = []
     component_objects: dict[str, bpy.types.Object] = {}
     actor_objects: dict[str, bpy.types.Object] = {}
     light_objects_by_outer: dict[str, list[bpy.types.Object]] = {}
@@ -1917,7 +1962,32 @@ def import_map_entries(
             entry = {**entry, "Type": alias, "SourceType": entry.get("SourceType", t)}
             t = alias
 
-        if import_models and import_collision and t in {"CollisionAssetComponent", "BodySetup"}:
+        if niagara_importer is not None and t == "NiagaraComponent":
+            props = props_for_visibility
+            if not isinstance(props, dict) or not props.get("Asset"):
+                continue
+            name = _resolve_outer_name(entry) or entry.get("Name") or "Niagara"
+            if error := entry.get("NiagaraPlacementError"):
+                print(f"[Niagara Map] {name}: {error}")
+                continue
+            collection = ensure_typed_import_collection(ensure_root_collection(), "_Niagara")
+            anchor = create_mesh_empty(
+                name, location_from_relative(props.get("RelativeLocation", {}), location_scale),
+                rotation_from_relative(props.get("RelativeRotation", {})), collection,
+                scale=scale_from_entry(props, entry),
+            )
+            anchor["source_name"] = name
+            anchor["source_type"] = entry.get("SourceType") or t
+            register_component_object(component_objects, entry, anchor)
+            if isinstance(props.get("AttachParent"), dict) and props["AttachParent"]:
+                attachment_props = {key: props[key] for key in (
+                    "AttachParent", "AttachSocketName", "RelativeLocation", "RelativeRotation", "RelativeScale3D",
+                ) if key in props}
+                anchor["ue_niagara_pending_attachment"] = json.dumps((attachment_props, location_scale))
+                bpy.context.scene["ue_pending_niagara_parents"] = True
+            pending_niagara.append((entry, collection, anchor))
+
+        elif import_models and import_collision and t in {"CollisionAssetComponent", "BodySetup"}:
             metadata = entry.get("BodySetup")
             props = entry.get("Properties") or {}
             name = _resolve_outer_name(entry) or entry.get("Name") or "Collision"
@@ -2142,10 +2212,7 @@ def import_map_entries(
                 else:
                     pending_parent_attaches.append((new_obj, props, attach_name))
 
-            # -------------------------------------------------------------- #
-            # AttachSocketName is resolved after all components exist.  Package
-            # skeletal actors expose their sockets as identically named bones.
-            # -------------------------------------------------------------- #
+            # AttachSocketName resolves after all components exist (package rigs expose sockets as bones).
             created_count += 1
 
         elif import_models and import_skeletal_meshes and t in _SKELETAL_COMPONENT_TYPES:
@@ -2281,15 +2348,12 @@ def import_map_entries(
               id(entry) in light_helper_ancestor_ids or
               ((import_models or import_lights or import_splines) and
                (entry.get("SourceType") or t) == "SQEX_SplineRootComponent") or
-              ((import_models or import_lights or import_cameras or import_helpers) and t == "SceneComponent" and entry.get("AttachmentParentOnly")) or
+              ((import_models or import_lights or import_cameras or import_helpers or niagara_importer is not None)
+               and t == "SceneComponent" and entry.get("AttachmentParentOnly")) or
               ((import_models or import_lights) and t in _SPLINE_COMPONENT_TYPES) or
               (not game_features and (
                   (import_models or import_lights or import_cameras or import_helpers) and t == "SceneComponent"))):
-            # Kingdom Hearts event-pawn Blueprints put their actor/world
-            # transform on a TresRootComponent and attach the visible
-            # TresSkeletalMeshComponent below it.  Preserve that tiny parent
-            # node so the shared deferred-attachment logic can retain the
-            # authored hierarchy instead of treating every rig as world-zero.
+            # KH event-pawn Blueprints put actor transforms on TresRootComponent; keep it as attach parent.
             props = entry.get("Properties", {})
             if not isinstance(props, dict):
                 props = {}
@@ -2604,11 +2668,8 @@ def import_map_entries(
             pending_vector_parameters.append((entry_index, entry))
 
         elif t in {"EndStreamingVolume", "MassiveEnvironmentComponent"}:
-            # Package streaming recursion and MEC geometry are handled by the
-            # package importer, which has direct access to mounted assets.
+            # Handled by the package importer, which has direct access to mounted assets.
             continue
-
-        # Other types ignored
 
     if pending_parent_attaches:
         for child_obj, props, child_name in pending_parent_attaches:
@@ -2685,6 +2746,19 @@ def import_map_entries(
             spline_records, map_mesh_objects, static_asset_cache, missing_assets,
             import_models=import_models, component_initializer=component_initializer,
         )
+
+    _resolve_niagara_map_parents(bpy.context.scene, component_objects)
+    if pending_niagara:
+        bpy.context.view_layer.update()
+        for entry, collection, anchor in pending_niagara:
+            name = anchor.name
+            if niagara_importer(entry, collection, anchor):
+                created_count += 1
+            if bpy.data.objects.get(name) is not None:
+                map_mesh_objects.append(anchor)
+        for collection in {row[1] for row in pending_niagara}:
+            if not collection.objects and not collection.children:
+                bpy.data.collections.remove(collection)
 
     if map_mesh_objects and parent_to_root:
         root = ensure_map_import_root(

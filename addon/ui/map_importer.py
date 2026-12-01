@@ -23,6 +23,8 @@ def draw_package_map_options(layout, operator, *, massive_environment=False, sho
     row = layout.row(align=True)
     for name in ("import_models", "import_cameras", "import_helpers", "include_hidden_objects"):
         _cell(row, operator, name)
+    if hasattr(operator, "import_niagara"):
+        layout.prop(operator, "import_niagara")
 
     box = layout.box()
     header = box.row(align=True)

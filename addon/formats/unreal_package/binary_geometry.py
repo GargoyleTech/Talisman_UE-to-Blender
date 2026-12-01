@@ -111,3 +111,68 @@ def load_binary_geometry(payload, output_root):
         result["lods"] = [load_binary_geometry(lod, output_root) for lod in result["lods"]]
     result.pop("binaryGeometry")
     return result
+
+
+def load_binary_animation(payload, output_root):
+    """Load flat float32 animation track buffers exported alongside the JSON header."""
+    manifest = payload.get("binaryAnimation")
+    if not manifest:
+        return payload
+    if manifest.get("version") != 2 or manifest.get("dtype") != "<f4":
+        raise ValueError("Unsupported binary animation format.")
+    root = Path(output_root).resolve()
+    path = Path(manifest["file"]).resolve()
+    if path.parent != root or path.suffix != ".bin":
+        raise ValueError("Binary animation stream path is outside this session's output folder.")
+    track_count = int(manifest["trackCount"])
+    num_samples = int(manifest["numSamples"])
+    bone_names = manifest.get("boneNames") or []
+    if track_count < 0 or num_samples < 0 or len(bone_names) != track_count:
+        raise ValueError("Invalid binary animation track metadata.")
+    expected_floats = track_count * (10 + num_samples * 10)
+    try:
+        if path.stat().st_size != expected_floats * 4:
+            raise ValueError("Incomplete binary animation stream.")
+        raw = np.fromfile(path, dtype="<f4", count=expected_floats)
+    finally:
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            pass
+    cursor = 0
+
+    def take(shape):
+        nonlocal cursor
+        size = int(np.prod(shape, dtype=np.int64))
+        view = raw[cursor:cursor + size].reshape(shape)
+        cursor += size
+        return view
+
+    bind_t = take((track_count, 3))
+    bind_r = take((track_count, 4))
+    bind_s = take((track_count, 3))
+    trans = take((track_count, num_samples, 3))
+    rot = take((track_count, num_samples, 4))
+    scale = take((track_count, num_samples, 3))
+    frames = np.arange(num_samples, dtype=np.float32)
+
+    tracks = [
+        {
+            "boneName": bone_names[i],
+            "bindTranslation": bind_t[i],
+            "bindRotation": bind_r[i],
+            "bindScale": bind_s[i],
+            "translations": trans[i],
+            "translationFrames": frames,
+            "rotations": rot[i],
+            "rotationFrames": frames,
+            "scales": scale[i],
+            "scaleFrames": frames,
+            "_uniformFrames": True,
+        }
+        for i in range(track_count)
+    ]
+    result = dict(payload)
+    result.pop("binaryAnimation", None)
+    result["tracks"] = tracks
+    return result

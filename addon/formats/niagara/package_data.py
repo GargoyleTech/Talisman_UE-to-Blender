@@ -86,6 +86,9 @@ class MeshResource:
     mesh_path: str
     material_paths: tuple[str | None, ...]
     references: tuple[ResourceReference, ...]
+    texture_bindings: tuple[tuple[str, str], ...] = ()
+    parameter_bindings: tuple[tuple[str, tuple[float, ...]], ...] = ()
+    atlas_size: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -104,7 +107,7 @@ class NiagaraPackage:
         return asdict(self)
 
 
-def decode_package(report, asset_path):
+def decode_package(report, asset_path, *, mesh_material_bindings=None):
     """Project the bridge report into a backend-independent resource model.
 
     Every mesh/material variant keeps all of its renderer and emitter sources.
@@ -143,6 +146,10 @@ def decode_package(report, asset_path):
                               for value in _array(props.get("OverrideMaterials")))
             meshes = []
             if kind == "NiagaraMeshRendererProperties":
+                bindings = (mesh_material_bindings or {}).get(source.index, {})
+                textures = tuple(sorted(bindings.get('textures', {}).items()))
+                constants = tuple(sorted(bindings.get('constants', {}).items()))
+                atlas_size = bindings.get('atlas_size', ())
                 if enabled is None:
                     warnings.append(strings.MESSAGE_MATERIAL_OVERRIDE_MODE_IS_UNREADABLE_MESH_MATERIALS_ARE_USED.format(name=(source.name)))
                 if enabled and "OverrideMaterials" not in props:
@@ -158,9 +165,9 @@ def decode_package(report, asset_path):
                     # overrides. Preserve leading/interior slots and their order.
                     while overrides and overrides[-1] is None:
                         overrides.pop()
-                    key = (mesh.casefold(), tuple(p.casefold() if p else None for p in overrides))
+                    key = (mesh.casefold(), tuple(p.casefold() if p else None for p in overrides), textures, constants, atlas_size)
                     if key not in resources:
-                        resources[key] = [mesh, tuple(overrides), []]
+                        resources[key] = [mesh, tuple(overrides), [], textures, constants, atlas_size]
                     resources[key][2].append(ResourceReference(source.path, source.index, owner, index))
                 if not meshes:
                     warnings.append(strings.MESSAGE_NO_READABLE_MESH_ENTRIES.format(name=(source.name)))
@@ -169,6 +176,7 @@ def decode_package(report, asset_path):
         raise ValueError(strings.MESSAGE_THE_SELECTED_PACKAGE_CONTAINS_NO_NIAGARASYSTEM_EXPORT)
     return NiagaraPackage(
         asset_path, tuple(systems), tuple(emitters), tuple(scripts), tuple(renderers),
-        tuple(MeshResource(mesh, materials, tuple(refs)) for mesh, materials, refs in resources.values()),
+        tuple(MeshResource(mesh, materials, tuple(refs), textures, constants, atlas_size)
+              for mesh, materials, refs, textures, constants, atlas_size in resources.values()),
         tuple(str(value) for value in report.get("limitations", [])), tuple(dict.fromkeys(warnings)),
     )

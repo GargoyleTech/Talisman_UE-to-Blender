@@ -113,18 +113,10 @@ def _port(operator_index: Any, parameter_type: Any, multi_index: Any = None) -> 
 
 
 def normalise_legacy_connections(properties: dict[str, Any]) -> int:
-    """Convert Remake's direct Connect* operators to the shared KDI graph.
+    """Convert Remake's direct Connect* operators into the shared Source->Effector->Target graph.
 
-    Rebirth represents every curve as ``Source -> Effector -> Target`` with two
-    ``Connection`` records.  Remake packs that exact relationship into one
-    ``Connect...`` operator.  The conversion deliberately preserves existing
-    operator indices: their ``InOperator`` and ``OutOperator`` fields refer to
-    the original array, so only the legacy connector itself is repurposed and
-    the two synthetic edge operators are appended.
-
-    The function mutates a decoded JSON property dictionary and is idempotent:
-    after a connector is replaced by its ``Effector...`` type, a later audit
-    pass leaves it alone.
+    Preserves existing operator indices in-place by repurposing each legacy connector as
+    the effector and appending synthetic ``Connection`` records; idempotent.
     """
     operators = properties.get("Operators")
     if not isinstance(operators, list):
@@ -135,8 +127,6 @@ def normalise_legacy_connections(properties: dict[str, Any]) -> int:
         return 0
 
     normalised_count = 0
-    # Iterate over the original list only.  The synthetic edge operators must
-    # not themselves be considered legacy connections on this pass.
     for effector_index, operator in enumerate(list(operators)):
         if not isinstance(operator, dict):
             continue

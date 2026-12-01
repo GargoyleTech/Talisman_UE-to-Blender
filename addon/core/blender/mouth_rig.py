@@ -97,9 +97,7 @@ def _profile(armature):
         raise ValueError(strings.MESSAGE_CANNOT_ESTIMATE_THE_MOUTH_ORIENTATION_FROM_FACIAL_LANDMARKS)
     up.normalize()
     forward = lateral.cross(up).normalized()
-    # Gonion is the jaw angle, not the hinge. Move the provisional hinge back
-    # and up, in proportion to this character's jaw width. Artists can refine
-    # the new control's pivot in Edit Mode without editing any original bone.
+    # Gonion is the jaw angle, not the hinge; offset pivot back/up (editable in Edit Mode).
     pivot = (left + right) * 0.5 - forward * width * 0.15 + up * width * 0.2
     matrix = Matrix((lateral, forward, -up)).transposed().to_4x4()
     matrix.translation = pivot
@@ -161,7 +159,6 @@ def _remove_owned(armature, manifest):
         bpy.data.objects.remove(widget, do_unlink=True)
         if mesh.users == 0:
             bpy.data.meshes.remove(mesh)
-    # Widget construction can fail before the object exists.
     mesh = bpy.data.meshes.get(manifest.get("widget_mesh", ""))
     if mesh and mesh.users == 0:
         bpy.data.meshes.remove(mesh)
@@ -176,7 +173,6 @@ def remove_mouth_rig(context, armature):
     manifest = json.loads(raw)
     if manifest.get("version") != VERSION:
         raise ValueError(strings.MESSAGE_THIS_MOUTH_RIG_WAS_GENERATED_BY_A_DIFFERENT_VERSION_OF_THE_ADD)
-    # Do not remove helpers that now parent user-created or original bones.
     owned = set(manifest["bones"])
     for name in owned:
         bone = armature.data.bones.get(name)
@@ -288,7 +284,6 @@ def generate_mouth_rig(context, armature, *, create_lip_controls=True):
 
             armature.update_tag()
             context.view_layer.update()
-            # Never accept a setup that shifts the current pose at zero opening.
             for name, matrix in incoming.items():
                 result = armature.pose.bones[name].matrix
                 location_error = (result.translation - matrix.translation).length

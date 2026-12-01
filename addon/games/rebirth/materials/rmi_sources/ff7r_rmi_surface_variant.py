@@ -1,120 +1,20 @@
 """
-FF7 Rebirth RMI_Surface -> per-variant Blender material
+FF7 Rebirth RMI_Surface -> per-variant Blender material.
 
-Companion to ff7r_rmi_surface.py (the "master" ubershader builder).  This
-script takes ONE RMI_Surface_<variant> name, looks up which of the 126 known
-switches that variant's compiled MaterialInstance actually enables (exact,
-current-build ground truth -- see ..\\RMI_SURFACE_VARIANTS.md), and trims a
-material down to that variant:
+Trims a master RMI_Surface material down to a single RMI_Surface_<variant>:
+retires unused switch/enum/float controls, sets Shading Model, mutes unused
+texture/UV sources and unreachable ladder rungs, or initializes switches in
+place when keep_all_switches=True.
 
-  * every switch NOT in the variant's set is turned off, its driver is
-    removed, and its custom property is DELETED (PLAN: "remove the custom
-    properties outside of that code path")
-  * every node that exists only to serve a switch outside the variant's set
-    is MUTED (PLAN: "mute the nodes not in that code path") -- as a visual
-    cue for a manual cull pass, not a guarantee every muted node is
-    provably dead; this does not need to be perfect out of the box
-  * "Shading Model" is set to match the variant's model-defining flag
-    (Eye_ / Hair_ / Skin_ / Subsurface_ / Fabric_ / Unlit_ / else Standard)
+Important Blender bypass semantics for ShaderNodeMix:
+- A linked -> A passes through; A unlinked, B linked -> B passes through.
+- Therefore USE_<role> texture bypasses are never muted (their SW_ Value is
+  zeroed instead), and _mute_ladder_mix() only mutes Mix nodes with both A
+  and B linked. Selector comparator Math nodes stay unmuted so they don't pass
+  raw selector values to Mix Factor.
 
-The add-on can instead request keep_all_switches=True. That initializes each
-switch from the variant but retains every supported control, driver, numeric
-parameter, texture/UV source and override path for later editing.
-
-By default this trims the ACTIVE OBJECT'S ACTIVE MATERIAL SLOT IN PLACE --
-e.g. your own working copy of the full shader, however you've named it
-(a real case: a duplicate renamed to "PC0000_00_TopsA"). Set TARGET_MATERIAL
-below to a material name instead if you'd rather not rely on the current
-selection. Set MAKE_COPY_FROM_MASTER = True if you instead want a brand-new
-"RMI_Surface_<variant>" copy freshly duplicated off FF7R_RMI_Surface_Master
--- see the warning on that flag below before turning it on.
-
-Shared node groups
-------------------------------------------------------------------------------
-FF7R Eye, FF7R Hair Strand, FF7R Coverage, UE Tangent To World, and the other
-util_*/grp_* groups share one node-group datablock across all materials that
-use them. Removing and recreating interface sockets changes their identities
-and severs links in every referencing material, so builders reuse populated
-groups with their socket identities and values intact.
-
-Importing ff7r_rmi_surface.py only defines functions and constants. This
-script calls master_mod.build() only when MAKE_COPY_FROM_MASTER is True,
-rebuilding the master's own node tree before duplicating it. The default
-trims the chosen material without rebuilding the master.
-
-Frame/Reroute nodes cannot be muted and are skipped. Other muted nodes use
-the Shader Editor's standard "M" indicator for a manual culling pass.
-
-What "mute" actually does to a Mix node, and the one rule that follows
-------------------------------------------------------------------------------
-Blender's mute is a BYPASS, not an off switch: it replaces the node with an
-internal link from ONE input to the matching output.  Which input it picks is
-not "the first one" -- it is the first *linked* input of a compatible type.
-Measured on 5.0.1 and 5.2.0 LTS, for every ShaderNodeMix data_type
-(FLOAT / VECTOR / RGBA):
-
-    A linked                -> A passes through          <- what we want
-    A unlinked, B linked    -> **B** passes through      <- the trap
-    neither linked          -> A's default value
-
-That single table explains both halves of this file's muting policy:
-
-  * USE_<role> holds the neutral constant in A (unlinked) and the texture in
-    B (linked).  Muting one does not disable the texture, it FORCES the
-    texture on -- exactly backwards.  So texture bypasses are never muted;
-    their SW_ Value node is zeroed instead (see _retire_property).
-
-  * A LADDER RUNG is the opposite shape: A carries the value accumulated so
-    far down the chain and B carries one feature's contribution, both linked.
-    Muting a rung is precisely "skip this rung", which is correct exactly
-    when B can never be selected for this variant.  That is what
-    _mute_ladder_mix() does, and why it hard-refuses any Mix whose A is not
-    linked rather than trusting the caller.
-
-Three ladders dominate the graph: _menu() builds SM_BaseColor / SM_Normal /
-SM_Roughness as a 7-rung compare+Mix chain each (Menu Switch is unusable on
-every Blender tested -- see _detect_menu_switch() in the master, this is not
-a legacy path), and a variant resolves to exactly ONE shading model, so six
-of the seven rungs in each are unreachable.  BloodOverride and EmissionSum
-are the same shape with a hand-mapped gate.  Note that the "selector == i"
-Math comparators are deliberately NOT muted: a muted Math node passes input 0
-straight through, which would put the raw selector value on the next rung's
-Factor and select B -- the exact opposite of the intent.
-
-Node <-> switch mapping used to decide what to mute
------------------------------------------------------
-Everything here is DERIVED from ff7r_rmi_surface.py's own tables (imported
-directly, not copy-pasted, so the two files cannot drift):
-
-  * SWITCH_CONTROLS      -> the "SW_<name>" Value node for each checkbox
-  * SWITCH_FOR_ROLE       -> the "TEX_<role>" / "USE_<role>" node pair for
-                             each texture slot
-  * ROLE_UV               -> which of the 4 UV nodes a role actually reads
-  * FRAME_EyePath / FRAME_HairPath -> every node parented to those frames is
-                             switched as a block on Eye_ / Hair_, since those
-                             are wholesale alternate shading models selected
-                             once via the SM_* menus, not per-node features
-
-A handful of named feature-group instances (Coverage, SegmentLayers,
-LayerBlend, TransitionNormal, Film, DetailLayer, Blood, Emissive, and the
-small math nodes that only feed them) are not switch-derived automatically --
-they are hand-mapped in FEATURE_NODE_REQUIRES below by reading exactly which
-switch drives each one's "Enable" input in build(). Likewise ENUM_REQUIRES /
-FLOAT_REQUIRES hand-map the non-boolean custom properties (Eye Cornea Slope,
-Hair Min VdotT, Subsurface Scale, Film Thickness, ...) to the switch that
-makes them meaningful. These hand-maps are the one place this script is
-making a documentation judgement call rather than reading a fact straight out
-of the master script; each is commented with which line in build() it is
-based on.
-
-Run:   blender --background --factory-startup --python ff7r_rmi_surface_variant.py
-   or  paste into Blender's text editor and hit Run (set MASTER_SCRIPT_PATH
-       below first -- an unsaved text block has no reliable __file__, even
-       after drag-and-drop -- it resolves relative to the .blend, not to
-       wherever the file actually lives on disk).
-
-Edit VARIANT (and TARGET_MATERIAL, if you're not relying on the active
-selection) below and re-run for each variant you want trimmed.
+Run: blender --background --factory-startup --python ff7r_rmi_surface_variant.py
+(Set VARIANT, TARGET_MATERIAL, and MASTER_SCRIPT_PATH if running from a Text block.)
 """
 
 import bpy
@@ -129,35 +29,18 @@ import re
 # ---------------------------------------------------------------------------
 VARIANT = "RMI_Surface_Standard_Coverage_Wide_Detail"
 
-# None = trim the active object's active material slot, in place. Set this to
-# a material name (e.g. "PC0000_00_TopsA") to target it explicitly instead of
-# relying on the current selection.
+# None trims the active object's active material slot in place; set a material name to override.
 TARGET_MATERIAL = None
 
-# False (default): trim TARGET_MATERIAL / the active material in place.
-# True: rebuild FF7R_RMI_Surface_Master and duplicate it into a new
-# "RMI_Surface_<variant>" material. Populated shared groups retain their
-# interfaces, but the master's own node tree is rebuilt. Leave this False
-# to trim the chosen material without rebuilding the master.
+# False trims TARGET_MATERIAL in place; True rebuilds the master and duplicates a new variant copy.
 MAKE_COPY_FROM_MASTER = False
 
-# Blender's Text Editor does not give a dropped-in/loaded text block a
-# reliable __file__ pointing at the real file on disk -- even after
-# drag-and-drop it resolves relative to the .blend, not the script's actual
-# folder. So this is hardcoded rather than auto-detected.
-# Blank in the add-on's bundled copy: the surface, eye, and hair profile
-# builders sit next to this file in rmi_sources/, and the add-on loads this
-# module from a real file path via importlib, so __file__ is trustworthy here.
-# The research checkout's copy can keep a hardcoded profile path for the
-# drag-into-Text-Editor workflow described above.
+# Non-empty overrides __file__ (unreliable in Blender Text Editor buffers).
 MASTER_SCRIPT_PATH = ""
 
 
 def _script_dir():
-    # MASTER_SCRIPT_PATH wins even when __file__ exists: Blender's Text
-    # Editor resolves __file__ relative to the .blend for a text block, not
-    # to wherever the file actually lives on disk -- true even after
-    # drag-and-drop, so __file__ cannot be trusted here at all.
+    # Prefer MASTER_SCRIPT_PATH because Blender Text Editor resolves __file__ relative to the .blend.
     if MASTER_SCRIPT_PATH:
         return os.path.dirname(os.path.abspath(MASTER_SCRIPT_PATH))
     try:
@@ -355,27 +238,13 @@ def _mute(node, muted):
         return False
 
 
-# Mix nodes wired as a ladder rung in the MATERIAL tree: A is the value
-# flowing down the chain, B is one feature's contribution, and the Factor
-# chooses between them.  `None` = never muted.  A tuple = the rung stays live
-# when ANY of those raw switch flags is in the variant's set.
+# Mix nodes wired as a ladder rung: None = never muted; tuple = live when any flag is set.
 LADDER_MIX_REQUIRES = {
-    # build(): _link(colsel -> "A"), _link(blood "Base Color" -> "B"),
-    #          _link(P["Blood_"] -> "Factor").  Blood_ and OxygenSaturation_
-    #          are one co-occurrence class in the ground truth, so either flag
-    #          keeps it.
     "BloodOverride": ("Blood_", "OxygenSaturation_"),
-    # build(): _link(emis "Emission" -> "A"), _link(eye "Emission" -> "B"),
-    #          Factor pinned to 1.0 with blend_type ADD.  B is the eye group's
-    #          unshadowed iris glow, so it is only reachable on the eye path.
-    #          IrisEmissive_ never occurs without Eye_ in the 104 ground-truth
-    #          variants; it is listed anyway so a future variant that split
-    #          them would keep the rung rather than silently lose the glow.
     "EmissionSum": ("Eye_", "IrisEmissive_"),
 }
 
-# ShaderNodeMix carries one A/B pair per data type and hides the rest, so
-# node.inputs["A"] is ambiguous -- resolve by socket identifier instead.
+# ShaderNodeMix exposes per-data-type A/B sockets with the same UI name; resolve by identifier.
 _MIX_AB = {
     "FLOAT": ("A_Float", "B_Float"),
     "VECTOR": ("A_Vector", "B_Vector"),
@@ -385,7 +254,7 @@ _MIX_AB = {
 
 
 def _mix_ab(node):
-    """The A and B sockets that are live for a Mix node's current data_type."""
+    """Return the active (A, B) input sockets for a Mix node's data_type."""
     ids = _MIX_AB.get(getattr(node, "data_type", ""))
     if ids is None:
         return None, None
@@ -394,12 +263,7 @@ def _mix_ab(node):
 
 
 def _mute_ladder_mix(node, why):
-    """Mute one ladder rung -- but only where muting means "pass A through".
-
-    Refuses anything that is not a Mix with BOTH A and B linked.  With A
-    unlinked, Blender's bypass hands the output to B instead (see the module
-    docstring's table), which would turn the dead branch ON; with B unlinked
-    there is no branch to skip in the first place."""
+    """Mute a ladder Mix rung only when both A and B are linked (so A passes through)."""
     if node is None or node.bl_idname != "ShaderNodeMix":
         return False
     a, b = _mix_ab(node)
@@ -619,11 +483,7 @@ def apply_variant(mat, master_mod, variant_full_name, switches, *, keep_all_swit
             if _mute(node, not active):
                 stats["muted"] += 1
 
-    # 8. ladder rungs whose B input is unreachable for this variant ---------
-    #    Two shapes, one rule (see _mute_ladder_mix and the module docstring):
-    #    a feature-override Mix whose gate switch this variant does not carry,
-    #    and the per-shading-model selector ladders, where a variant resolves
-    #    to exactly ONE model so six of every seven rungs are dead.
+    # 8. ladder rungs whose B input is unreachable -------------------------
     for name, req in LADDER_MIX_REQUIRES.items():
         if _is_active(req, switches):
             continue
@@ -636,22 +496,16 @@ def apply_variant(mat, master_mod, variant_full_name, switches, *, keep_all_swit
         if prop == "Shading Model":
             reachable = model
         elif prop is None or prop not in mat:
-            # The selector's property was retired in step 2, so its Value node
-            # now reads a hard 0 and only option 0 survives.
+            # Retired selector defaults to 0.
             reachable = 0
         else:
-            # Still a live, artist-changeable selector -- every rung is
-            # reachable, so none of them is safe to bypass.
             continue
         for index, node in sorted(rungs.get("mix", {}).items()):
             if index == reachable:
                 continue
             if _mute_ladder_mix(node, "selector is fixed at %d" % reachable):
                 stats["ladder"] += 1
-        # "<menu>_eq<i>" is NEVER muted: a muted Math node passes input 0
-        # through, putting the raw selector on the next rung's Factor.
-        # "<menu>_val<i>" is left alone too -- its B is unlinked, so it is a
-        # value holder rather than a rung, and _mute_ladder_mix refuses it.
+        # Keep _eq<i> unmuted (muting a Math node passes input 0 to Factor); _val<i> has B unlinked.
 
     return stats
 

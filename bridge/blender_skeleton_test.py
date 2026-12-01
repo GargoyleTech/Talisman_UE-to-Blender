@@ -77,13 +77,7 @@ def verify(obj, label):
             print(f"    {probe:10s} head={tuple(round(c, 4) for c in bone.head_local)}"
                   f"  want={truth.get(probe)}")
 
-    # Bone axis check. UE bones run down local +X and children are offset along it,
-    # so a single-child bone should AIM at its child. Measured as an angle, not a
-    # distance, and skipping children coincident with their parent's head (184 of
-    # them in this skeleton -- helper/attachment bones with a zero offset, which no
-    # aim direction can ever "reach"). A handful of genuine outliers exist in the
-    # source data (prop holders, facial and KDI helper bones), so this asserts on
-    # the overwhelming majority rather than demanding perfection.
+    # Single-child bones aim along UE +X toward their child; skip zero-offset helpers and known source outliers.
     angles = []
     for bone in arm.bones:
         if len(bone.children) != 1:

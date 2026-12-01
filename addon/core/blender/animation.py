@@ -7,9 +7,22 @@ from bisect import bisect_left
 from typing import Iterable
 
 import bpy
+import numpy as np
 from mathutils import Quaternion, Vector
 
 SKELETON_ASSET_PATH_PROPERTY = "sqex_skeleton_asset_path"
+_INTERP_ENUM_CACHE: dict[str, int] | None = None
+
+
+def _interp_enum_value(identifier: str) -> int | None:
+    global _INTERP_ENUM_CACHE
+    if _INTERP_ENUM_CACHE is None:
+        try:
+            items = bpy.types.Keyframe.bl_rna.properties["interpolation"].enum_items
+            _INTERP_ENUM_CACHE = {item.identifier: item.value for item in items}
+        except Exception:
+            _INTERP_ENUM_CACHE = {}
+    return _INTERP_ENUM_CACHE.get(identifier)
 
 
 def scene_fps(scene) -> float:
@@ -61,53 +74,71 @@ def _insert_keys(
     new_curve,
     bone_name: str,
     data_path: str,
-    values: list[tuple[float, ...]],
-    source_frames: list[float],
+    values,
+    source_frames,
     frame_scale: float,
     start_frame: float,
 ) -> int:
-    if not values:
+    if values is None or len(values) == 0:
         return 0
-    dimensions = len(values[0])
-    if not source_frames:
-        source_frames = [0.0] * len(values)
-    count = min(len(values), len(source_frames))
+    val_arr = np.asarray(values, dtype=np.float64)
+    if val_arr.ndim != 2 or val_arr.shape[0] == 0:
+        return 0
+    dimensions = val_arr.shape[1]
+    if source_frames is None or len(source_frames) == 0:
+        frame_arr = np.zeros(val_arr.shape[0], dtype=np.float64)
+    else:
+        frame_arr = np.asarray(source_frames, dtype=np.float64)
+    count = min(val_arr.shape[0], frame_arr.shape[0])
+    if count <= 0:
+        return 0
+    val_arr = val_arr[:count]
+    scaled_frames = (start_frame + frame_arr[:count] * frame_scale).astype(np.float32, copy=False)
+    const_interp = _interp_enum_value("CONSTANT")
+    linear_interp = _interp_enum_value("LINEAR")
+    linear_buf = (
+        np.full(count, linear_interp, dtype=np.int32)
+        if linear_interp is not None and count > 1
+        else None
+    )
+    co_buf = np.empty((count, 2), dtype=np.float32) if count > 1 else None
+    if co_buf is not None:
+        co_buf[:, 0] = scaled_frames
+    first_frame = float(scaled_frames[0])
+    total_keys = 0
     for axis in range(dimensions):
         # ACL clips are uniformly sampled, but a channel can still be constant
         # for its whole duration.  Retaining its per-sample copies adds work to
         # Blender without changing evaluation.
-        first_value = values[0][axis]
-        is_constant = all(
-            math.isclose(value[axis], first_value, rel_tol=1e-7, abs_tol=1e-6)
-            for value in values[:count]
-        )
-        indices = (0,) if is_constant else range(count)
+        col = val_arr[:, axis]
+        first_value = float(col[0])
+        if count == 1:
+            is_constant = True
+        else:
+            tol = 1e-6 + 1e-7 * np.maximum(np.abs(col), abs(first_value))
+            is_constant = bool(np.all(np.abs(col - first_value) <= tol))
         curve = new_curve(data_path, axis, bone_name)
         points = curve.keyframe_points
-        points.add(len(indices))
-        points.foreach_set(
-            "co",
-            [
-                coordinate
-                for index in indices
-                for coordinate in (
-                    start_frame + source_frames[index] * frame_scale,
-                    values[index][axis],
-                )
-            ],
-        )
-        for point in points:
-            point.interpolation = "CONSTANT" if is_constant else "LINEAR"
+        if is_constant:
+            points.add(1)
+            points.foreach_set("co", (first_frame, first_value))
+            if const_interp is not None:
+                points.foreach_set("interpolation", (const_interp,))
+            else:
+                points[0].interpolation = "CONSTANT"
+            total_keys += 1
+        else:
+            points.add(count)
+            co_buf[:, 1] = col
+            points.foreach_set("co", co_buf.ravel())
+            if linear_buf is not None:
+                points.foreach_set("interpolation", linear_buf)
+            else:
+                for point in points:
+                    point.interpolation = "LINEAR"
+            total_keys += count
         curve.update()
-    return sum(
-        1
-        if all(
-            math.isclose(value[axis], values[0][axis], rel_tol=1e-7, abs_tol=1e-6)
-            for value in values[:count]
-        )
-        else count
-        for axis in range(dimensions)
-    )
+    return total_keys
 
 
 def _key_times(values: list, frames: list[float], num_frames: int) -> list[float]:

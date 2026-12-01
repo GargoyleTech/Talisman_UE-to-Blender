@@ -47,7 +47,8 @@ def included_files() -> list[Path]:
     for path in sorted(SOURCE.rglob("*")):
         if not path.is_file():
             continue
-        if any(part in EXCLUDED_DIRECTORIES for part in path.relative_to(SOURCE).parts):
+        rel_parts = path.relative_to(SOURCE).parts
+        if any(part in EXCLUDED_DIRECTORIES or "(# Name clash" in part for part in rel_parts):
             continue
         if path.suffix.lower() in EXCLUDED_SUFFIXES or path.name in EXCLUDED_NAMES:
             continue

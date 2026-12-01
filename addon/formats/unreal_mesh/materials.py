@@ -96,7 +96,7 @@ def _match_parameter_node(parameter_nodes, parameter):
     return next((node for name, node in parameter_nodes.items() if pattern.fullmatch(name)), None)
 
 
-def _apply_pbr_mapping(material, nodes, output, parameter_nodes, mapping, warnings):
+def _apply_pbr_mapping(material, nodes, output, parameter_nodes, mapping, warnings, texture_nodes=None):
     """Build a conventional Principled graph from explicitly mapped parameters."""
     links = material.node_tree.links
     principled = make_bsdf(material.node_tree, links, output)
@@ -108,8 +108,7 @@ def _apply_pbr_mapping(material, nodes, output, parameter_nodes, mapping, warnin
     selected = {}
     for slot in ("albedo", "normal", "metalness", "roughness", "alpha", "emission"):
         candidates = _parameter_candidates(mapping.get(slot))
-        if not candidates:
-            continue
+        fallback_candidates = _parameter_candidates((mapping.get("_fallback") or {}).get(slot))
         selected_candidate = next(
             (
                 (node, channel)
@@ -119,12 +118,22 @@ def _apply_pbr_mapping(material, nodes, output, parameter_nodes, mapping, warnin
             None,
         )
         if selected_candidate is None:
+            selected_candidate = next(
+                (
+                    (node, channel)
+                    for _name, parameter, channel in fallback_candidates
+                    if (node := (_match_parameter_node(parameter_nodes, parameter) or
+                                 _match_parameter_node(texture_nodes or {}, parameter))) is not None
+                ),
+                None,
+            )
+        if selected_candidate is not None:
+            selected[slot] = selected_candidate
+        elif candidates:
             names = ", ".join(f"'{name}'" for name, _parameter, _channel in candidates)
             warnings.append(
                 strings.MESSAGE_PROFILE_PBR_MAPPING_COULD_NOT_FIND_ANY_TEXTURE_PARAMETER_FOR.format(slot=(slot), names=(names))
             )
-        else:
-            selected[slot] = selected_candidate
     if not selected:
         return
 
@@ -190,6 +199,7 @@ def build_material(material_name, material_path, material_data, image_loader):
     output.location = (420, 0)
     warnings = list(material_data.get("warnings") or [])
     parameter_nodes = {}
+    texture_nodes = {}
     nodes_by_path = {}
     nodes_by_image = {}
     texture_count = 0
@@ -201,6 +211,7 @@ def build_material(material_name, material_path, material_data, image_loader):
             continue
         labels = texture.get("labels") or []
         key = path.casefold()
+        texture_name = path.replace("\\", "/").rsplit("/", 1)[-1].split(".", 1)[0]
         node = nodes_by_path.get(key)
         image = None
         if node is None:
@@ -209,6 +220,7 @@ def build_material(material_name, material_path, material_data, image_loader):
                 node = nodes_by_image.get(image.as_pointer())
         if node is not None:
             nodes_by_path[key] = node
+            texture_nodes.setdefault(_parameter_key(texture_name), node)
             _merge_texture_labels(node, labels)
             for label in labels:
                 parameter_nodes.setdefault(_parameter_key(label), node)
@@ -219,6 +231,7 @@ def build_material(material_name, material_path, material_data, image_loader):
         node.width = 240
         node["ue_texture_path"] = path
         nodes_by_path[key] = node
+        texture_nodes.setdefault(_parameter_key(texture_name), node)
         node.image = image
         if image is not None:
             nodes_by_image[image.as_pointer()] = node
@@ -245,6 +258,7 @@ def build_material(material_name, material_path, material_data, image_loader):
         parameter_nodes,
         getattr(image_loader, "pbr_mapping", None),
         warnings,
+        texture_nodes,
     )
     material["ue_texture_warnings"] = json.dumps(warnings, ensure_ascii=False)
     material["ue_texture_inventory_complete"] = True

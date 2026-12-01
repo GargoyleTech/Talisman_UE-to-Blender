@@ -1,6 +1,4 @@
-"""FF7 Rebirth UE Sequencer -> Blender importer (cameras, characters, lights)."""
-
-"""Build Blender cutscenes from normalized Unreal sequence data."""
+"""Build Blender cutscenes from normalized Unreal Sequencer data."""
 
 from ...language import strings
 
@@ -8,11 +6,14 @@ import bpy
 import json
 import math
 import mathutils
+import numpy as np
+from bisect import bisect_right
 from pathlib import Path
 from collections import namedtuple
 from bpy_extras import anim_utils
 
 from . import lights, timeline_actions
+from ...core.blender.animation import _interp_enum_value
 
 
 # Only used when this module is run directly (Blender Text Editor "Run Script"),
@@ -41,17 +42,11 @@ ALWAYS_CAST_LIGHT_SHADOWS: bool = False
 IMPORT_CAMERAS: bool = True
 LIGHT_NAME_PREFIX: str = ""
 
-# Collection that spawned cameras and lights are linked into.  ``None`` puts
-# them straight in the scene's master collection, which is what the standalone
-# FModel-JSON entry point does; the package operator sets it to a collection
-# named after the cutscene so one scene can hold several imports side by side.
+# None links into the scene master collection; package operators override per cutscene.
 TARGET_COLLECTION = None
 
 
-# ``scene_fps`` is the Blender scene's frame rate, NOT the MovieScene DisplayRate.
-# Sequencer time is carried entirely by integer ticks against ``tick_num``
-# (TickResolution, ticks per second); DisplayRate is only the rate the sequence
-# was authored at and must never enter a tick-to-frame conversion.
+# scene_fps is Blender's FPS; Sequencer ticks map via TickResolution (tick_num), never DisplayRate.
 Timing = namedtuple(
     "Timing",
     ["tick_num", "scene_fps", "start_frame", "end_frame"],
@@ -283,19 +278,9 @@ def _clear_childof_inverse(obj, constraint_name: str) -> None:
     con = obj.constraints.get(constraint_name)
     if con is None:
         return
-
-    con.influence = 1.0
-    try:
-        with bpy.context.temp_override(
-                object=obj,
-                active_object=obj,
-                constraint=con,
-                selected_editable_objects=[obj],
-                selected_objects=[obj]):
-            bpy.ops.constraint.childof_clear_inverse(
-                constraint=constraint_name, owner='OBJECT')
-    except Exception:
-        con.inverse_matrix.identity()
+    con.inverse_matrix.identity()
+    if hasattr(con, "set_inverse_pending"):
+        con.set_inverse_pending = False
 
 
 def ue_loc_to_bl(x: float, y: float, z: float) -> tuple:
@@ -440,25 +425,15 @@ def val_at(keys: list, frame: float, default: float = 0.0) -> float:
     """Step-sample: value of the last keyframe at or before frame."""
     if not keys:
         return default
-    v = keys[0]["value"]
-    for k in keys:
-        if k["frame"] <= frame + 1e-6:
-            v = k["value"]
-        else:
-            break
-    return v
+    idx = bisect_right(keys, frame + 1e-6, key=lambda k: k["frame"]) - 1
+    return keys[0]["value"] if idx < 0 else keys[idx]["value"]
 
 
 def interp_at(keys: list, frame: float) -> int:
     if not keys:
         return INTERP_CONSTANT
-    m = keys[0]["interp"]
-    for k in keys:
-        if k["frame"] <= frame + 1e-6:
-            m = k["interp"]
-        else:
-            break
-    return m
+    idx = bisect_right(keys, frame + 1e-6, key=lambda k: k["frame"]) - 1
+    return keys[0]["interp"] if idx < 0 else keys[idx]["interp"]
 
 
 def _setup_action(id_block, id_type: str, action_name: str):
@@ -512,42 +487,95 @@ def _write_keys(strip, slot, data_path: str, array_index: int, keys: list) -> No
 
 def _apply_interp(strip, slot, data_path: str, array_index: int, keys: list) -> None:
     keys = _constant_curve_keys(keys)
-    action = strip.id_data
     cb = strip.channelbag(slot, ensure=True)
     fc = cb.fcurves.find(data_path, index=array_index)
     if fc is None:
         return
-    pts = list(fc.keyframe_points)
-    for i, kfp in enumerate(pts):
-        f     = kfp.co[0]
-        imode = interp_at(keys, f)
+    pts = fc.keyframe_points
+    n = len(pts)
+    if n == 0:
+        fc.update()
+        return
+    key_frames = [k["frame"] for k in keys]
+    has_cubic = any(k["interp"] == INTERP_CUBIC for k in keys)
+    if not has_cubic and len(keys) == 1:
+        mode = _bl_interp(keys[0]["interp"])
+        enum_val = _interp_enum_value(mode)
+        if enum_val is not None:
+            pts.foreach_set("interpolation", np.full(n, enum_val, dtype=np.int32))
+        else:
+            for kfp in pts:
+                kfp.interpolation = mode
+        fc.update()
+        return
+    if not has_cubic:
+        co = np.empty(n * 2, dtype=np.float32)
+        pts.foreach_get("co", co)
+        pt_frames = co[0::2].tolist()
+        modes = []
+        for f in pt_frames:
+            if not key_frames:
+                imode = INTERP_CONSTANT
+            else:
+                idx = bisect_right(key_frames, f + 1e-6) - 1
+                imode = keys[0]["interp"] if idx < 0 else keys[idx]["interp"]
+            modes.append(_bl_interp(imode))
+        enum_map = {m: _interp_enum_value(m) for m in ("CONSTANT", "LINEAR", "BEZIER")}
+        if all(v is not None for v in enum_map.values()):
+            pts.foreach_set("interpolation", np.fromiter((enum_map[m] for m in modes), dtype=np.int32, count=n))
+        else:
+            for kfp, m in zip(pts, modes):
+                kfp.interpolation = m
+        fc.update()
+        return
+    pts_list = list(pts)
+    for i, kfp in enumerate(pts_list):
+        f = kfp.co[0]
+        if not key_frames:
+            imode = INTERP_CONSTANT
+        else:
+            idx = bisect_right(key_frames, f + 1e-6) - 1
+            imode = keys[0]["interp"] if idx < 0 else keys[idx]["interp"]
         kfp.interpolation = _bl_interp(imode)
         if imode == INTERP_CUBIC:
-            sk     = min(keys, key=lambda k: abs(k["frame"] - f), default=None)
-            prev_f = pts[i - 1].co[0] if i > 0            else f - 1.0
-            next_f = pts[i + 1].co[0] if i < len(pts) - 1 else f + 1.0
-            dt_l   = (f - prev_f) / 3.0
-            dt_r   = (next_f - f)  / 3.0
-            kfp.handle_left_type  = "FREE"
+            pos = bisect_right(key_frames, f)
+            if pos == 0:
+                sk = keys[0]
+            elif pos >= len(keys):
+                sk = keys[-1]
+            else:
+                before, after = keys[pos - 1], keys[pos]
+                sk = before if abs(before["frame"] - f) <= abs(after["frame"] - f) else after
+            prev_f = pts_list[i - 1].co[0] if i > 0 else f - 1.0
+            next_f = pts_list[i + 1].co[0] if i < n - 1 else f + 1.0
+            dt_l = (f - prev_f) / 3.0
+            dt_r = (next_f - f) / 3.0
+            kfp.handle_left_type = "FREE"
             kfp.handle_right_type = "FREE"
-            kfp.handle_left  = (f - dt_l, kfp.co[1] - sk["arrive"] * dt_l)
-            kfp.handle_right = (f + dt_r, kfp.co[1] + sk["leave"]  * dt_r)
+            kfp.handle_left = (f - dt_l, kfp.co[1] - sk["arrive"] * dt_l)
+            kfp.handle_right = (f + dt_r, kfp.co[1] + sk["leave"] * dt_r)
     fc.update()
 
 
 def _force_interp(strip, slot, data_path: str, array_index: int,
                   interp: str, handle_type: str | None = None) -> None:
     """Override all keyframes on one curve with a specific Blender interpolation."""
-    action = strip.id_data
     cb = strip.channelbag(slot, ensure=True)
     fc = cb.fcurves.find(data_path, index=array_index)
     if fc is None:
         return
-    for kfp in fc.keyframe_points:
-        kfp.interpolation = interp
-        if handle_type and interp == "BEZIER":
-            kfp.handle_left_type = handle_type
-            kfp.handle_right_type = handle_type
+    pts = fc.keyframe_points
+    n = len(pts)
+    enum_val = _interp_enum_value(interp)
+    if enum_val is not None and (not handle_type or interp != "BEZIER"):
+        if n:
+            pts.foreach_set("interpolation", np.full(n, enum_val, dtype=np.int32))
+    else:
+        for kfp in pts:
+            kfp.interpolation = interp
+            if handle_type and interp == "BEZIER":
+                kfp.handle_left_type = handle_type
+                kfp.handle_right_type = handle_type
     fc.update()
 
 
@@ -632,11 +660,20 @@ def _subpath_to_cid(sub_path: str, scene_name: str) -> str:
 
 
 def _find_obj(cid: str, scene) -> bpy.types.Object | None:
-    """Look up a scene object by CutsceneID, going through CHARACTER_OBJECT_MAP first."""
+    """Resolve a CutsceneID to the actor that owns its transform and animation."""
     name = CHARACTER_OBJECT_MAP.get(cid, cid)
     obj  = scene.objects.get(name)
     if obj is None:
         print(f"[UE Import]   WARNING: No object '{name}' for CutsceneID '{cid}'")
+        return None
+    # Package maps name the rig after the level actor and the child after the
+    # mesh asset. A cutscene can use that asset name for the same actor.
+    parent = obj.parent
+    source_name = obj.get("source_name")
+    if (obj.type == "MESH" and obj.parent_type == "OBJECT" and parent is not None
+            and parent.type == "ARMATURE" and source_name and source_name == parent.get("source_name")
+            and any(mod.type == "ARMATURE" and mod.object == parent for mod in obj.modifiers)):
+        return parent
     return obj
 
 
@@ -741,8 +778,13 @@ def _set_constant_interp(obj, data_path: str, array_index: int = 0) -> None:
         except Exception:
             pass
     if fc:
-        for kp in fc.keyframe_points:
-            kp.interpolation = "CONSTANT"
+        pts = fc.keyframe_points
+        const_val = _interp_enum_value("CONSTANT")
+        if const_val is not None and len(pts):
+            pts.foreach_set("interpolation", np.full(len(pts), const_val, dtype=np.int32))
+        else:
+            for kp in pts:
+                kp.interpolation = "CONSTANT"
         fc.update()
 
 
@@ -772,25 +814,10 @@ def _ensure_nla_track(ad, name: str):
 
 
 def _trim_previous_strip_for_overlap(nla_track, new_start: float, epsilon: float = 1e-4) -> None:
-    """
-    Ensure a new strip can start at new_start on a shared track.
+    """Trim or remove the preceding NLA strip so it ends one full frame before *new_start*.
 
-    Blender NLA tracks cannot contain overlapping strips, so if the previous
-    strip extends into the new strip's range, shorten it. If there is no room
-    left at all, remove the older strip entirely.
-
-    The outgoing strip has to stop a *whole frame* short of the incoming one,
-    not merely abut it.  A MovieScene SectionRange is [Inclusive, Exclusive), so
-    the frame two consecutive sections appear to share is only ever the incoming
-    one's -- and the camera cut marker is placed on it.  Blender resolves a frame
-    covered by two strips on one track in favour of the earlier strip, so
-    trimming to exactly ``new_start`` left the outgoing clip owning the cut
-    frame: the character held its old pose for one frame after the camera
-    changed, and the incoming clip then started on its second sample.
-
-    The action range is shortened by the matching amount so the trimmed strip
-    keeps playing at its existing rate rather than being squeezed into the
-    shorter span.
+    MovieScene ranges are [Inclusive, Exclusive), whereas Blender NLA favors the earlier
+    strip on shared boundary frames; action_frame_end is scaled to keep playback rate.
     """
     if not nla_track.strips:
         return
@@ -821,16 +848,33 @@ def _find_loaded_action_by_name(action_name: str):
     return timeline_actions.find_loaded_action_by_name(action_name)
 
 
-def _find_action_by_name(action_name: str):
+def _build_action_lookup() -> dict[str, bpy.types.Action]:
+    """Pre-index bpy.data.actions by virtual path stem and ' | ' suffix in name order."""
+    index: dict[str, bpy.types.Action] = {}
+    for candidate in sorted(bpy.data.actions, key=lambda action: action.name):
+        source_path = str(candidate.get("sqex_animation_virtual_path", ""))
+        if source_path:
+            base = source_path.rsplit("/", 1)[-1]
+            stem = base.rsplit(".", 1)[0].casefold()
+            index.setdefault(stem, candidate)
+        suffix = candidate.name.rsplit(" | ", 1)[-1].casefold()
+        index.setdefault(suffix, candidate)
+    return index
+
+
+def _find_action_by_name(action_name: str, action_index: dict[str, bpy.types.Action] | None = None):
     """Return a currently loaded action by clip name or package source path."""
     action = _find_loaded_action_by_name(action_name)
     if action is not None:
         return action
     target = action_name.casefold()
+    if action_index is not None:
+        return action_index.get(target)
     matches = []
     for candidate in bpy.data.actions:
         source_path = str(candidate.get("sqex_animation_virtual_path", ""))
-        source_stem = Path(source_path).stem.casefold() if source_path else ""
+        base = source_path.rsplit("/", 1)[-1] if source_path else ""
+        source_stem = base.rsplit(".", 1)[0].casefold() if base else ""
         suffix = candidate.name.rsplit(" | ", 1)[-1].casefold()
         if source_stem == target or suffix == target:
             matches.append(candidate)
@@ -1350,27 +1394,20 @@ def _import_lights(data: list, t: Timing, scene, scene_name: str, image_loader=N
                 lo_f = ue_tick_to_frame(lo_t, tick_num, display_rate)
                 hi_f = ue_tick_to_frame(hi_t, tick_num, display_rate)
 
-                print(f"[UE Import]     '{light_obj.name}' -> '{target_obj.name}':Trans"
-                      f"  [f{lo_f} - f{hi_f}]")
-
-                # Evaluate the target pose at the attach frame before creating
-                # the constraint so the Trans bone is up to date.
-                _set_scene_frame(scene, lo_f)
-                bpy.context.view_layer.update()
-                depsgraph    = bpy.context.evaluated_depsgraph_get()
-                target_eval  = target_obj.evaluated_get(depsgraph)
-
                 BONE_NAME = "Trans"
-                bone = target_eval.pose.bones.get(BONE_NAME)
+                pose = target_obj.pose
+                bone = pose.bones.get(BONE_NAME) if pose else None
                 if not bone:
                     print(f"[UE Import]     WARNING: bone '{BONE_NAME}' not found "
                           f"in '{target_obj.name}' - falling back to object origin")
+                print(f"[UE Import]     '{light_obj.name}' -> '{target_obj.name}'"
+                      f"{':Trans' if bone else ''}  [f{lo_f} - f{hi_f}]")
 
                 con_name = f"Attach_{target_cid}_{round(lo_f):04d}"
                 con = light_obj.constraints.new("CHILD_OF")
                 con.name       = con_name
                 con.target     = target_obj
-                con.subtarget  = BONE_NAME   # follow the Trans bone, not the object root
+                con.subtarget  = BONE_NAME if bone else ''
                 con.use_scale_x = con.use_scale_y = con.use_scale_z = False
                 con.influence   = 0.0
                 _clear_childof_inverse(light_obj, con_name)
@@ -1387,7 +1424,6 @@ def _import_lights(data: list, t: Timing, scene, scene_name: str, image_loader=N
                 _set_constant_interp(light_obj,
                                      f'constraints["{con_name}"].influence')
 
-    _set_scene_frame(scene, float(saved_frame))
     print(f"[UE Import] Lights: {len(imported_lights)} light(s) processed.")
 
 
@@ -1430,6 +1466,7 @@ def import_ue_cutscene_data(
     camera_prefix: str | None = None,
     target_collection=None,
     light_texture_loader=None,
+    effect_data=None,
 ) -> None:
     """Import already-decoded EndCinemaSequence exports from any source."""
     global IMPORT_LIGHTS, ALWAYS_CAST_LIGHT_SHADOWS, IMPORT_CAMERAS, CLEAR_EXISTING_CAMERAS
@@ -1452,10 +1489,10 @@ def import_ue_cutscene_data(
 
     scene      = bpy.context.scene
 
-    timing_src = cam_data or char_data or light_data
+    timing_src = cam_data or char_data or light_data or effect_data
     if timing_src is None:
         raise RuntimeError(
-            strings.MESSAGE_UE_IMPORT_NO_CAMERA_CHARACTER_LIGHT_JSON_FOUND_AT.format(file_prefix=(file_prefix))
+            strings.MESSAGE_UE_IMPORT_NO_CAMERA_CHARACTER_LIGHT_JSON_FOUND_AT.format(file_prefix=scene_name)
         )
 
     target_frame_rate = _scene_fps(scene)
@@ -1491,7 +1528,7 @@ def import_ue_cutscene_data(
 
 
 def _import_character_transform(
-        data: list, track_paths: list, t: Timing, obj, strip, slot) -> bool:
+        data: list, track_paths: list, t: Timing, obj, strip, slot, *, scale_factor: float = 0.01) -> bool:
     """Write an actor's authored world transform into its object action."""
     section = None
     for track_path in track_paths:
@@ -1560,10 +1597,9 @@ def _import_character_transform(
             _write_keys(strip, slot, data_path, index, keys[index])
             _apply_interp(strip, slot, data_path, index, keys[index])
 
-    # Keep each transform family on its own source timeline.  In particular, a
-    # densely keyed translation must not manufacture hundreds of duplicate
-    # rotation and scale keys when those channels are static.
-    _write_transform_group("location", ("tx", "ty", "tz"), ue_loc_to_bl)
+    # Write each transform family on its own keyframe timeline.
+    _write_transform_group("location", ("tx", "ty", "tz"),
+                           lambda x, y, z: (x * scale_factor, -y * scale_factor, z * scale_factor))
     _write_transform_group("rotation_euler", ("rx", "ry", "rz"), ue_actor_rot_to_bl_euler)
     _write_transform_group("scale", ("sx", "sy", "sz"), lambda x, y, z: (x, y, z))
     return True
@@ -1578,10 +1614,7 @@ def _import_characters_explicit_sections(
     """
     tick_num, display_rate = t.tick_num, t.scene_fps
 
-    # UE5 EndCinema exports link level actors through BindingReferences, while
-    # Remake's stock LevelSequence often serializes only MovieScene
-    # Possessables. The unified parser preserves the EndCinema preference and
-    # supplies that UE4 fallback.
+    # Prefer EndCinema BindingReferences, falling back to UE4 MovieScene Possessables.
     uuid_to_cid = _parse_actor_names(data, scene_name)
     uuid_to_trks = _parse_obj_bindings(data)
     character_bindings = {
@@ -1591,6 +1624,7 @@ def _import_characters_explicit_sections(
         if _possessed_class_name(possessable) in {"Character", "EndCharacter"}
     }
 
+    action_index = _build_action_lookup() if ASSIGN_ACTIONS else None
     processed = 0
     for uuid, cid in uuid_to_cid.items():
         obj = _find_obj(cid, scene)
@@ -1628,7 +1662,7 @@ def _import_characters_explicit_sections(
                     nla_track = _ensure_nla_track(ad, f"{cid}_{group_name}_animation")
 
                     for sec in group_sections:
-                        action = _find_action_by_name(sec["anim_name"])
+                        action = _find_action_by_name(sec["anim_name"], action_index)
                         if action is None:
                             print(f"[UE Import]     WARNING missing action '{sec['anim_name']}'")
                             continue
@@ -1688,11 +1722,7 @@ def _import_characters_explicit_sections(
                 break
             break
 
-        # The BoolCurve is where an actor's mid-scene appearance actually lives -- it
-        # is how a cutscene expresses a hand-off, e.g. EV_GOLDE_0500 keys Cloud's sword
-        # False,False,True,True so it only exists once he shoulders it.  The section
-        # range spans the whole sequence, so using it pinned every actor visible for
-        # the entire clip.  True means visible; hide_viewport wants the inverse.
+        # Mid-scene visibility lives on BoolCurve rather than SectionRange; invert for hide_viewport.
         curve_keys = [
             {**key, "value": 0.0 if bool(key["value"]) else 1.0,
              "interp": INTERP_CONSTANT, "arrive": 0.0, "leave": 0.0}
@@ -1719,9 +1749,7 @@ def _import_characters_explicit_sections(
             _apply_interp(vis_strip, vis_slot, path, 0, vis_keys)
 
         if uuid in character_bindings and obj.type == "ARMATURE":
-            # Rebirth Character clips already place the Trans root in world
-            # space. Applying their actor track again doubles that placement.
-            # Reset evaluated values left behind by the previous object action as well.
+            # Character clips already place Trans in world space; clear object transform to avoid doubling.
             obj.location = (0.0, 0.0, 0.0)
             obj.rotation_euler = (0.0, 0.0, 0.0)
             obj.rotation_quaternion = (1.0, 0.0, 0.0, 0.0)

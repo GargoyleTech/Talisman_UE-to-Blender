@@ -28,14 +28,7 @@ def _layer_collection_for(layer_collection, collection):
 
 @contextmanager
 def _active_collection(context, collection):
-    """Temporarily make *collection* the active one.
-
-    Most of this add-on's object creation links into ``context.collection``
-    (the armature builder, the mesh importer, socket empties, the UMAP actor
-    paths), so pointing the active collection at the cutscene's own collection
-    is what routes all of it there without threading a parameter through every
-    call site.
-    """
+    """Temporarily make *collection* active so object creation routes into it."""
     view_layer = context.view_layer
     target = _layer_collection_for(view_layer.layer_collection, collection)
     previous = view_layer.active_layer_collection

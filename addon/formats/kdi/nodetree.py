@@ -501,9 +501,7 @@ def build_node_tree(
         source_node = candidates[index]
         operator_type = source_node.get("operator_type") or "Unknown"
         node = tree.nodes.new(NODE_TYPE_BY_OPERATOR.get(operator_type, NODE_TYPE))
-        # Manually added nodes expose their eventual authoring ports. Imported
-        # graphs instead reflect the cooked asset exactly, so discard the class
-        # defaults and recreate only ports referenced by live connections below.
+        # Discard class default ports; recreate only live-connected sockets below.
         node.inputs.clear()
         node.outputs.clear()
         node.operator_type = operator_type
@@ -519,8 +517,6 @@ def build_node_tree(
         node.location = (layer * LAYER_SPACING_X, -row * LAYER_SPACING_Y)
         created[index] = node
 
-    # Sockets are created on demand from the connections that actually exist, so
-    # a node only shows the ports its rig really uses.
     def socket(node: Any, collection: Any, key: str) -> Any:
         existing = collection.get(key)
         if existing is not None:
@@ -559,12 +555,7 @@ def _selected_bone_name(context: Any) -> str:
 
 
 def _stored_graphs(armature: Any) -> list[dict[str, Any]]:
-    """Return graphs embedded in this .blend when the KDI was imported.
-
-    Package imports use a JSON file in a temporary folder, so a file path alone
-    cannot reliably reopen a graph after the import has finished.  The driver
-    importer saves its audit Text block with the armature for this exact use.
-    """
+    """Return audit graphs saved as Blender Text blocks on *armature*."""
     from .drivers import GRAPH_TEXTS_PROPERTY
     from .audit import TEXT_BLOCK_PREFIX
 
@@ -572,10 +563,7 @@ def _stored_graphs(armature: Any) -> list[dict[str, Any]]:
         text_names = json.loads(armature.get(GRAPH_TEXTS_PROPERTY, "[]"))
     except (TypeError, ValueError):
         text_names = []
-    # The fallback covers rigs generated with an earlier add-on release: those
-    # releases did write the audit Text, just not its name onto the armature.
-    # Once a graph has been explicitly associated, never mix in other rigs'
-    # audit reports from the same blend.
+    # Fall back to prefix scan only for legacy rigs predating GRAPH_TEXTS_PROPERTY.
     text_blocks = [bpy.data.texts.get(str(name)) for name in text_names]
     if not text_names:
         text_blocks = [text for text in bpy.data.texts if text.name.startswith(TEXT_BLOCK_PREFIX)]
@@ -620,8 +608,6 @@ def _show_graph(context: Any, graph: dict[str, Any], armature: Any,
     if not stats["node_count"]:
         return "WARNING", strings.MESSAGE_NOTHING_TO_SHOW_FOR_NO_OPERATOR_IN_THIS_KDI_DRIVES_THAT_BONE.format(target_bone=(target_bone))
 
-    # Point any open Node Editor at the focused tree, so choosing a bone does
-    # not require a second selection in the editor's datablock menu.
     for area in context.screen.areas:
         if area.type == "NODE_EDITOR":
             for space in area.spaces:
@@ -674,8 +660,6 @@ class SQEX_KDI_OT_visualize(SQEX_LoggedOperator):
     )
 
     def invoke(self, context, _event):
-        # Debugging almost always starts from "this bone looks wrong", so seed the
-        # filter with whatever bone is selected.
         if not self.target_bone:
             self.target_bone = _selected_bone_name(context)
         return context.window_manager.invoke_props_dialog(self, width=460)
@@ -775,9 +759,7 @@ def _remove_add_menu() -> None:
 
 
 def register_add_menu() -> None:
-    # Blender keys menu callbacks by Python function identity.  Remember that
-    # identity outside this reloaded module so editing nodetree.py cannot leave
-    # an old Add-menu callback behind.
+    # Track callback outside module so reload can remove prior generations.
     _remove_add_menu()
     bpy.types.NODE_MT_add.append(draw_kdi_add_menu)
     bpy.app.driver_namespace[_ADD_MENU_CALLBACK_KEY] = draw_kdi_add_menu

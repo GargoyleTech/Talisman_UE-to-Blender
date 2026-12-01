@@ -67,10 +67,12 @@ class Graph:
         return node.outputs['Fac']
 
     def transform(self, value, vector_type, convert_from, convert_to, label):
-        node = self.node('ShaderNodeVectorTransform', label, value)
+        node = self.node('ShaderNodeVectorTransform', label)
         node.vector_type = vector_type
         node.convert_from, node.convert_to = convert_from, convert_to
-        return node.outputs[0]
+        # Blender 5.3 adds a LightIndex input before Vector.
+        self.connect(value, node.inputs['Vector'])
+        return node.outputs['Vector']
 
     def layout(self):
         """Lay out the completed graph, including late-connected group sockets."""
@@ -123,13 +125,7 @@ def radial_group():
         x4 = g.math('MULTIPLY', x2, x2, '(d / R)^4')
         mask = g.clamp(g.math('SUBTRACT', 1, x4))
         mask = g.math('MULTIPLY', mask, mask, 'UE inverse-square radius mask')
-        # UE's 1 cm^2 bias is independent of emitter radius. Rect lights use
-        # their native area integral and only receive the radius mask.
-        # Cycles already integrates/normalizes finite point and spot emitters.
-        # Using the sampled surface-to-receiver ray length here would dim a
-        # sphere toward zero as its radius reaches the receiver, then brighten
-        # it again inside the sphere. Correct only the source-center falloff;
-        # leave native emitter size and Soft Falloff behavior intact.
+        # Correct only source-center falloff for UE's 1 cm^2 bias; Cycles integrates area/Soft Falloff natively.
         center2 = g.math('MULTIPLY', i['Source Distance'], i['Source Distance'], 'Source center distance squared')
         bias_factor = g.math('DIVIDE', center2, g.math('MAXIMUM',
             g.math('ADD', center2, i['Bias Squared']), 1e-12), 'UE point distance correction')

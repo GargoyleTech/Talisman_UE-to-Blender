@@ -26,50 +26,12 @@ import bpy
 
 
 def _detect_menu_switch():
-    """Find a usable shader-tree Menu Switch bl_idname, and separately whether
-    its selector can actually be controlled from outside the node -- these
-    turn out to be two different questions with two different answers, found
-    by testing on a real Blender 5.2.0 LTS build (`GeometryNodeMenuSwitch`
-    placed in a `ShaderNodeTree`, confirmed via a Tree Clipper export of a
-    material the user built by hand in the Shader Editor), not guessed:
+    """Probe for a Menu Switch bl_idname and whether its selector can be driven.
 
-    1. **Existence / placeability is not a straightforward version check.**
-       `hasattr(bpy.types, "ShaderNodeMenuSwitch")` is a literal string check
-       (not a fuzzy version comparison), and it is False on 5.2.0 LTS: no
-       `ShaderNode`-prefixed class exists.  The real, only class is
-       `GeometryNodeMenuSwitch` -- confirmed present since at least 5.0.1 too.
-       `nodes.new(idname)` does not enforce tree-type compatibility (that is
-       `poll()`'s job, which the direct data-API does not call), so a naive
-       "did it instantiate" test is a false positive: on 5.0.1 it happily
-       creates a GeometryNode inside a ShaderNodeTree that cannot compile.
-       `GeometryNodeMenuSwitch.poll(shader_tree)` reports False even on 5.2.0
-       LTS -- yet the Shader Editor's own Add menu lets a user place one
-       anyway (per the Tree Clipper dump). So neither "did nodes.new()
-       succeed" nor "does poll() agree" is fully trustworthy on its own; both
-       are recorded so the build log shows what was actually found rather
-       than a version guess.
-
-    2. **Selectability is the fact that actually matters here, and it is
-       negative.** The Menu socket's `default_value` -- and the companion
-       `FunctionNodeInputMenu.value` -- both raise
-       `TypeError: property "default_value" not animatable` from
-       `driver_add()`, confirmed directly against 5.2.0 LTS.  Menu selection
-       is evidently resolved as a compile-time/specialization choice, not a
-       per-shading-point value, so it cannot be driven live from a numeric
-       material custom property without a scripted driver (which this file
-       deliberately avoids -- see the module docstring on "Auto Run Python
-       Scripts").  A plain Float *links* into a Menu socket without Blender
-       raising -- but `links.new()` is permissive about socket-type mismatches
-       and that success is not evidence the link means anything at shading
-       time, so it is not treated as a substitute for the driver test.
-
-    Net effect: **the comparison-ladder fallback in `_menu()` is not a
-    compatibility shim for "Menu Switch doesn't exist yet" -- it is the only
-    mechanism, on any Blender version tested so far, that satisfies this
-    project's actual requirement of live custom-property control without a
-    scripted driver.** `HAS_MENU_SWITCH` is therefore gated on both existence
-    AND drivability, not existence alone; today that means it is False
-    regardless of which candidate name matches."""
+    Even where GeometryNodeMenuSwitch exists in ShaderNodeTree, Menu sockets
+    are not animatable via driver_add(), so live custom-property control without
+    scripted drivers falls back to the comparison ladder in _menu().
+    """
     candidates = ["ShaderNodeMenuSwitch", "FunctionNodeMenuSwitch",
                   "NodeMenuSwitch", "GeometryNodeMenuSwitch"]
     scratch = bpy.data.node_groups.new("_ff7r_menu_probe", "ShaderNodeTree")
@@ -116,14 +78,7 @@ MENU_SWITCH_IDNAME, MENU_SWITCH_DRIVABLE = _detect_menu_switch()
 
 
 def _detect_menu_input():
-    """Return a Constant Menu idname for capability diagnostics.
-
-    The generator deliberately keeps the portable numeric selector (see
-    ``HAS_MANUAL_MENU_SWITCH`` below), because a standalone Constant Menu
-    cannot author its enum definition in a ShaderNodeTree.  Retaining this
-    probe makes the console explain precisely which menu nodes a Blender build
-    exposes without mistaking their existence for a usable material path.
-    """
+    """Return a Constant Menu idname for capability diagnostics."""
     candidates = ["FunctionNodeInputMenu", "ShaderNodeInputMenu",
                   "NodeInputMenu", "FunctionNodeMenuInput"]
     scratch = bpy.data.node_groups.new("_ff7r_menu_input_probe", "ShaderNodeTree")
@@ -141,13 +96,8 @@ def _detect_menu_input():
 
 
 MENU_INPUT_IDNAME = _detect_menu_input()
-# ``FunctionNodeInputMenu`` exposes a selected value but no writable enum
-# definition.  In a ShaderNodeTree the new node therefore has an empty enum;
-# assigning ``Standard (SM1)`` raises ``enum ... not found in ()``.  The enum
-# definition of a Menu Switch cannot safely cross the material/group boundary
-# used by this generator either.  Keep the capability probes for diagnostics,
-# but use the established numeric comparison ladder until Blender exposes a
-# constructible, shader-tree-safe menu definition.
+# FunctionNodeInputMenu lacks a writable enum definition in ShaderNodeTree,
+# so keep the numeric comparison ladder until Blender exposes a constructible one.
 HAS_MANUAL_MENU_SWITCH = False
 if MENU_SWITCH_IDNAME is not None and MENU_INPUT_IDNAME is not None:
     print("Constant Menu: %r has no authorable enum definition in this "
@@ -1082,15 +1032,7 @@ def _menu(tree, name, loc, items, data_type="FLOAT", label="", parent=None,
                  (loc[0] + MENU_COL_VAL, loc[1] - i * MENU_ROW_PITCH),
                  "%d: %s" % (i, it), holder)
         _prop(v, "data_type", data_type)
-        # v is used purely as a value HOLDER -- _menu_feed()/_menu_set() only
-        # ever write to its "A" input, and every caller (e.g. the per-model
-        # loops in build()) expects v's Result to equal whatever was put into
-        # A. That only holds if Factor is pinned to 0 (same reasoning as the
-        # identical `_sv(byp, "Factor", 0.0)` in _tex_slot()); left at the new
-        # -node default of 0.5 -- with B also left at its default -- v's
-        # Result silently blends toward B and option 0 in particular (which
-        # skips the compare/select ladder below entirely and is returned
-        # as-is when i == 0) comes out wrong for EVERY caller of this menu.
+        # Pin Factor=0 so v acts as a pass-through holder for input A (especially option 0).
         _sv(v, "Factor", 0.0)
         values.append(v)
         if i == 0:
@@ -1118,10 +1060,7 @@ def _menu(tree, name, loc, items, data_type="FLOAT", label="", parent=None,
 
 
 def _menu_out(node):
-    # Manual Blender 5.2 menus intentionally exist even though HAS_MENU_SWITCH
-    # is False (that flag means *drivable*).  Inspect the actual node rather
-    # than the global capability flag, otherwise their Output socket is never
-    # connected to the shader.
+    # Inspect the node class rather than HAS_MENU_SWITCH (which only means drivable).
     return 0 if getattr(node, "bl_idname", "") == MENU_SWITCH_IDNAME else "Result"
 
 
@@ -2248,7 +2187,7 @@ SHADING_MODELS = ["Standard (SM1)", "Skin (SM3)", "Subsurface Profile (SM5)",
 
 # ================================================================= MATERIAL ==
 
-# frame, role, kind, colourspace, neutral default        (PLAN 0.1 / 0.4)
+# (frame, role, kind, colourspace, neutral default)
 #   kind: 'col' colour | 'val' scalar | 'nrm' loaded tangent-space normal RGB
 ROLES = [
     ("Base",       "Color",                    "col", "sRGB",      (0.18, 0.18, 0.18, 1.0)),
@@ -2258,13 +2197,12 @@ ROLES = [
     ("Base",       "Occlusion",                "val", "Non-Color", 1.0),
     ("Base",       "WideOcclusion",            "val", "Non-Color", 1.0),
     ("Coverage",   "Coverage",                 "val", "Non-Color", 1.0),
-    # Fur/card coverage. EID 10082 samples this separately in the alpha-test
-    # path; neutral 1 keeps ordinary Coverage-only materials unchanged.
+    # Fur/card coverage sampled separately in alpha-test; neutral 1 preserves Coverage-only materials.
     ("Coverage",   "DetailCoverage",           "val", "Non-Color", 1.0),
     ("Detail",     "Detail",                   "val", "Non-Color", 1.0),
     ("Detail",     "DetailNormal",             "nrm", "Non-Color", (0.5, 0.5, 1.0, 1.0)),
     ("Detail",     "DetailRoughness",          "val", "Non-Color", 0.0),
-    # DetailColor is an Overlay input; middle grey is its neutral element.
+    # DetailColor is an Overlay input; middle grey is neutral.
     ("Detail",     "DetailColor",              "col", "sRGB",      (0.5, 0.5, 0.5, 1.0)),
     ("Detail",     "DetailOcclusion",          "val", "Non-Color", 1.0),
     ("SkinCloth",  "Pores",                    "val", "Non-Color", 1.0),
@@ -2278,7 +2216,7 @@ ROLES = [
     # BC1 full-RGB direction: all three channels are authored, Z included.
     ("Hair",       "WideBentNormal",           "nrm", "Non-Color", (0.5, 0.5, 1.0, 1.0)),
     ("Transition", "PositiveTransitionNormal", "nrm", "Non-Color", (0.5, 0.5, 1.0, 1.0)),
-    # eye  (PLAN 0.3 -- roles named from the JSON, not the shader slot numbers)
+    # Eye roles named from material JSON
     ("Eye",        "IrisColor",                "col", "sRGB",      (0.3, 0.2, 0.1, 1.0)),
     ("Eye",        "IrisNormal",               "nrm", "Non-Color", (0.5, 0.5, 1.0, 1.0)),
     ("Eye",        "IrisOcclusion",            "val", "Non-Color", 1.0),
@@ -2287,13 +2225,8 @@ ROLES = [
     ("Eye",        "GazeNormal",               "nrm", "Non-Color", (0.5, 0.5, 1.0, 1.0)),
 ]
 
-# Which UV set each role samples on.  Hair's flow map is the one that must be on
-# UV1; getting this wrong looks like "the flow map does nothing" rather than an
-# error (see the UV note in ff7r_hair_material.py).
-# EID 10082's baked detail textures (coverage, colour, normal, roughness, and
-# occlusion) use TEXCOORD_1.xy, the third packed coordinate. Detail itself is
-# the placement mask, sampled on the second UV set; the hair flow map is also
-# on UV1.
+# Detail baked maps sample TEXCOORD_1.xy (UV2); Detail mask, WideBentNormal,
+# and WideOcclusion (flow map) sample UV1.
 ROLE_UV = {"WideBentNormal": 1, "WideOcclusion": 1,
            "DetailCoverage": 2, "DetailColor": 2, "DetailNormal": 2,
            "DetailRoughness": 2, "Detail": 1, "DetailOcclusion": 2}

@@ -1,43 +1,69 @@
 # Python
 __pycache__/
 *.pyc
+*.pyo
+*.pyd
+.ruff_cache/
+.pytest_cache/
+.mypy_cache/
+.venv/
+venv/
 /addon/formats/mec/texture_hashes.csv
 
 # .NET build output (bridge/ is source-only; build artifacts land here, not in addon/bridge)
 bin/
 obj/
+TestResults/
+*.pdb
 *.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# Bridge inspection & test files (excluded from the RebirthPackageLister.csproj build)
+/bridge/Inspect/
+/bridge/*Tests/
+/bridge/test_*.py
+/bridge/*_test.py
+/bridge/*_fixture.py
 
 # Built add-on zips (release artifacts, rebuilt from addon/ on demand)
 dist/
+*.zip
 
-# Editor/OS cruft
+# Editor, OS, log, and cloud-sync cruft
 .local/
 .vs/
 .vscode/
-*.swp
-Thumbs.db
-.DS_Store
-
-docs/
-!docs/
-docs/*
-!docs/BNM_FORMAT_REFERENCE.md
-!docs/GENERIC_UNREAL_SEQUENCES.md
-!docs/niagara/
-!docs/niagara/**
-*.usmap
-bridge/PC0000_00_BodyA_C.dds
-textures/PC0000_00_BodyA_C.dds
-*PC0000_00_BodyA_C.dds
-
-bridge/test*
-!bridge/test_bnm_parser.py
-!bridge/test_rebirth_bnm_import.py
-bridge/Inspect/*
-bridge/*.py
-*.dds
-AGENTS.md
+.idea/
 *.log
-!bridge/*.py
+*.swp
+*.swo
+*.tmp
+*~
+Thumbs.db
+desktop.ini
+.DS_Store
+*(# Name clash*
+
+# Blender & proprietary Unreal game files
+*.blend
+*.blend[0-9]*
+oo2core_*.dll
+*.pak
+*.ucas
+*.utoc
+*.uasset
+*.uexp
+*.ubulk
+*.usmap
+*.dds
+
+# Local documentation & experiments
+/docs/*
+!/docs/BNM_FORMAT_REFERENCE.md
+!/docs/GENERIC_UNREAL_SEQUENCES.md
+!/docs/niagara/
+!/docs/niagara/**
+AGENTS.md
 /experiments/

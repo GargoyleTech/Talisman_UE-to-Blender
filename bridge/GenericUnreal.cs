@@ -83,6 +83,18 @@ internal static class GenericUnreal
         return resolved;
     }
 
+    private static bool MatchesExportPath(IPackage package, string resolvedPath, string requestedPath, string exportName)
+    {
+        if (string.Equals(resolvedPath, requestedPath, StringComparison.OrdinalIgnoreCase)) return true;
+        if (requestedPath.Contains(':')) return false;
+        var packageBase = package.Name.Replace('\\', '/');
+        if (packageBase.EndsWith(".uasset", StringComparison.OrdinalIgnoreCase))
+            packageBase = packageBase[..^7];
+        else if (packageBase.EndsWith(".umap", StringComparison.OrdinalIgnoreCase))
+            packageBase = packageBase[..^5];
+        return string.Equals(resolvedPath, packageBase + "." + exportName, StringComparison.OrdinalIgnoreCase);
+    }
+
     public static T ResolveExport<T>(IPackage package, string objectPath) where T : UObject
     {
         var path = objectPath.Trim().Replace('\\', '/');
@@ -108,14 +120,14 @@ internal static class GenericUnreal
                         : ((Package)package).ExportMap[index].ObjectName.Text;
                     if (!string.Equals(exportName, name, StringComparison.OrdinalIgnoreCase)) continue;
                     var resolved = package.ResolvePackageIndex(new FPackageIndex(package, index + 1));
-                    if (resolved is null || !string.Equals(resolved.GetPathName(), path, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (resolved is null || !MatchesExportPath(package, resolved.GetPathName(), path, name)) continue;
                     if (package.GetExport(index) is T named) return named;
                 }
             }
             else
             {
                 var named = package.GetExport<T>(name, StringComparison.OrdinalIgnoreCase);
-                if (string.Equals(named.GetPathName(), path, StringComparison.OrdinalIgnoreCase)) return named;
+                if (MatchesExportPath(package, named.GetPathName(), path, name)) return named;
             }
             throw new InvalidOperationException($"The package contains no {typeof(T).Name} export at '{path}'.");
         }
@@ -257,7 +269,10 @@ internal static class GenericUnreal
                 foreach (var asset in registry.PreallocatedAssetDataBuffers)
                 {
                     var path = ResolveAsset(provider, asset.PackageName.ToString());
-                    if (!asset.AssetClass.Text.Equals(assetClass, StringComparison.OrdinalIgnoreCase) ||
+                    var cls = asset.AssetClass.Text;
+                    var classMatches = cls.Equals(assetClass, StringComparison.OrdinalIgnoreCase) ||
+                        cls.EndsWith("." + assetClass, StringComparison.OrdinalIgnoreCase);
+                    if (!classMatches ||
                         !provider.Files.ContainsKey(path) ||
                         (!string.IsNullOrWhiteSpace(filter) && !path.Contains(filter, StringComparison.OrdinalIgnoreCase))) continue;
                     assets[path] = new Dictionary<string, object?>
@@ -266,20 +281,34 @@ internal static class GenericUnreal
                         ["tags"] = asset.TagsAndValues.ToDictionary(tag => tag.Key.Text, tag => tag.Value),
                     };
                 }
-                registriesRead++;
+                if (registry.PreallocatedAssetDataBuffers.Length > 0)
+                    registriesRead++;
             }
             catch (Exception ex) { warnings.Add($"{entry.Key}: {ex.Message}"); }
         }
-        if (registriesRead == 0)
+        if (registriesRead == 0 || (assets.Count == 0 && !string.IsNullOrWhiteSpace(filter)))
         {
-            // Header-only fallback; do not guess an animation's class from its filename.
-            warnings.Add("No readable asset registry; scanning package exports instead.");
+            // Header-only fallback; do not guess an asset's class from its filename.
+            if (registriesRead == 0)
+                warnings.Add("No readable asset registry; scanning package exports instead.");
+            static bool HasExportClass(IPackage pkg, string targetClass)
+            {
+                if (pkg is IoPackage io)
+                    return io.ExportMap.Any(export => string.Equals(
+                        io.ResolveObjectIndex(export.ClassIndex)?.Name.ToString(),
+                        targetClass, StringComparison.OrdinalIgnoreCase));
+                if (pkg is Package legacy)
+                    return legacy.ExportMap.Any(export => string.Equals(
+                        legacy.ResolvePackageIndex(export.ClassIndex)?.Name.ToString(),
+                        targetClass, StringComparison.OrdinalIgnoreCase));
+                return pkg.GetExports().Any(export => export.ExportType.Equals(targetClass, StringComparison.OrdinalIgnoreCase));
+            }
             foreach (var path in provider.Files.Keys.Where(path => path.EndsWith(".uasset", StringComparison.OrdinalIgnoreCase) &&
                          (string.IsNullOrWhiteSpace(filter) || path.Contains(filter, StringComparison.OrdinalIgnoreCase))))
             {
                 try
                 {
-                    if (provider.LoadPackage(path).GetExports().Any(export => export.ExportType.Equals(assetClass, StringComparison.OrdinalIgnoreCase)))
+                    if (HasExportClass(provider.LoadPackage(path), assetClass))
                         assets[path] = new Dictionary<string, object?> { ["path"] = path, ["class"] = assetClass, ["tags"] = new Dictionary<string, string>() };
                 }
                 catch (Exception ex) { warnings.Add($"{path}: {ex.Message}"); }
@@ -427,7 +456,7 @@ internal static class GenericUnreal
                     export.ExportType.Contains("Material", StringComparison.OrdinalIgnoreCase))
                 : ResolveExport<UObject>(package, objectPath);
             if (material is null || !(material is UMaterialInterface || material.ExportType.Contains("Material", StringComparison.OrdinalIgnoreCase)) ||
-                (!string.IsNullOrWhiteSpace(objectPath) && !string.Equals(material.GetPathName(), objectPath, StringComparison.OrdinalIgnoreCase)))
+                (!string.IsNullOrWhiteSpace(objectPath) && !MatchesExportPath(package, material.GetPathName(), objectPath, material.Name)))
                 throw new InvalidOperationException("Package contains no matching material export.");
             objectPath = material.GetPathName();
             root = cache.GetOrAdd("object:" + objectPath, () => ReadObject(material));

@@ -620,7 +620,7 @@ class SQEX_OT_add_generic_unreal_pbr_slot_match(Operator):
         preferences = _addon_preferences()
         if preferences is None:
             return {"CANCELLED"}
-        profile = _generic_profile_by_id(preferences, self.profile_id)
+        profile = _generic_profile_by_id(preferences, self.profile_id) if self.profile_id else preferences
         if profile is None:
             return {"CANCELLED"}
         priority = max(
@@ -647,7 +647,7 @@ class SQEX_OT_remove_generic_unreal_pbr_slot_match(Operator):
         preferences = _addon_preferences()
         if preferences is None:
             return {"CANCELLED"}
-        profile = _generic_profile_by_id(preferences, self.profile_id)
+        profile = _generic_profile_by_id(preferences, self.profile_id) if self.profile_id else preferences
         if (
             profile is None
             or not 0 <= self.match_index < len(profile.pbr_slot_matches)
@@ -672,7 +672,7 @@ class SQEX_OT_move_generic_unreal_pbr_slot_match(Operator):
         preferences = _addon_preferences()
         if preferences is None:
             return {"CANCELLED"}
-        profile = _generic_profile_by_id(preferences, self.profile_id)
+        profile = _generic_profile_by_id(preferences, self.profile_id) if self.profile_id else preferences
         if profile is None:
             return {"CANCELLED"}
         indexes = _slot_match_indexes(profile, self.slot)
@@ -695,8 +695,9 @@ def _draw_pbr_channel_buttons(layout, match):
         row.prop_enum(match, "channel", channel, text=channel)
 
 
-def _draw_pbr_slot_matches(layout, profile, slot):
+def _draw_pbr_slot_matches(layout, profile, slot, *, profile_id=None):
     """Draw an ordered, editable match list for one conventional PBR slot."""
+    profile_id = profile.profile_id if profile_id is None else profile_id
     slot_box = layout.box()
     header = slot_box.row(align=True)
     header.label(text=strings.LABEL_MATCHES.format(value=(_PBR_SLOT_LABELS[slot])))
@@ -705,7 +706,7 @@ def _draw_pbr_slot_matches(layout, profile, slot):
         text="",
         icon="ADD",
     )
-    add.profile_id = profile.profile_id
+    add.profile_id = profile_id
     add.slot = slot
 
     indexes = _slot_match_indexes(profile, slot)
@@ -726,7 +727,7 @@ def _draw_pbr_slot_matches(layout, profile, slot):
             icon="TRIA_UP",
         )
         move_up.direction = -1
-        move_up.profile_id = profile.profile_id
+        move_up.profile_id = profile_id
         move_up.slot = slot
         move_up.match_index = match_index
         move_down_row = row.row(align=True)
@@ -737,7 +738,7 @@ def _draw_pbr_slot_matches(layout, profile, slot):
             icon="TRIA_DOWN",
         )
         move_down.direction = 1
-        move_down.profile_id = profile.profile_id
+        move_down.profile_id = profile_id
         move_down.slot = slot
         move_down.match_index = match_index
         remove = row.operator(
@@ -745,7 +746,7 @@ def _draw_pbr_slot_matches(layout, profile, slot):
             text="",
             icon="X",
         )
-        remove.profile_id = profile.profile_id
+        remove.profile_id = profile_id
         remove.slot = slot
         remove.match_index = match_index
 
@@ -892,6 +893,15 @@ class SQEX_OT_edit_generic_unreal_profiles(Operator):
         _draw_pbr_slot_matches(mapping_box, profile, "alpha")
         _draw_pbr_slot_matches(mapping_box, profile, "emission")
 
+        fallback_box = layout.box()
+        fallback_box.prop(preferences, "show_generic_pbr_fallback", text=strings.LABEL_GENERIC_PBR_FALLBACK,
+                          icon="TRIA_DOWN" if preferences.show_generic_pbr_fallback else "TRIA_RIGHT", emboss=False)
+        if preferences.show_generic_pbr_fallback:
+            fallback_box.label(text=strings.LABEL_GENERIC_PBR_FALLBACK_HELP, icon="INFO")
+            fallback_box.label(text=strings.LABEL_GENERIC_PBR_FALLBACK_NAMES)
+            for slot in ("albedo", "normal", "metalness", "roughness", "alpha", "emission"):
+                _draw_pbr_slot_matches(fallback_box, preferences, slot, profile_id="")
+
     def execute(self, _context):
         """Remember the selected profile only after the dialog is confirmed."""
         preferences = _addon_preferences()
@@ -971,6 +981,8 @@ class SQEX_ImportPreferences(AddonPreferences):
         subtype="FILE_PATH",
         default="",
     )
+    pbr_slot_matches: CollectionProperty(type=SQEX_PG_generic_unreal_slot_match)
+    show_generic_pbr_fallback: BoolProperty(default=False)
     generic_unreal_profiles: CollectionProperty(type=SQEX_PG_generic_unreal_profile)
     generic_unreal_profiles_initialized: BoolProperty(default=False, options={"HIDDEN"})
     generic_unreal_profile_templates_seen: StringProperty(default="", options={"HIDDEN"})

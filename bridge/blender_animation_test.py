@@ -1,30 +1,10 @@
-"""Import a Rebirth AnimSequence onto a package armature and check the result.
+"""Import a Rebirth AnimSequence onto a package armature and verify decode and axes.
 
-Rebirth stores animation as an ACL 1.x compressed clip that CUE4Parse cannot read;
-the gargoyle decodes it itself (see docs/REBIRTH_ANIMSEQUENCE_FORMAT.md). This covers
-the whole path: gargoyle decode, JSON transport, and the axis conversion in
-addon/games/rebirth/importers/animations.py.
-
-Two independent things are asserted.
-
-The ACL decode is checked structurally, because no second decoder for this format
-exists to diff against: rotations must stay unit length, and acl range-reduces per
-segment, so a mistake there shows up as a discontinuity at a segment seam and
-nowhere else.
-
-The axis conversion is checked against the source data directly. For a bone whose
-parent is also keyed, Blender's parent-relative posed matrix must equal
-``D^-1 @ L @ D``, where L is the mirror-converted UE local track transform and D is
-the importer's display correction.
-
-That comparison cannot reach the root, which has no keyed parent, so the root is
-covered two further ways: distance travelled per frame (invariant under both D and
-the forward-axis rotation), and the absolute check that the animated character
-stands up. The second one matters -- the root is the one bone whose rest and
-animated frames are not related by D alone, and while that was wrong the
-per-frame-travel check still passed with the whole character lying on its side.
-Both forward-axis conventions are exercised, since the choice is baked into the
-root's rest matrix.
+Checks two properties:
+- ACL 1.x decode consistency: unit-length rotations and continuity across segment seams.
+- Axis conversion: parent-relative posed matrices equal D^-1 @ L @ D for keyed child bones,
+  and root tracks match per-frame travel distance plus upright body posture across both
+  forward-axis conventions.
 """
 import bpy
 import math

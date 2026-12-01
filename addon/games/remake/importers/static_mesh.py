@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from ....language import strings
 
+import hashlib
 import json
 import os
 import re
@@ -72,8 +73,11 @@ def refresh_kdi_index(context, *, force=False) -> list[str]:
     """Return Remake's package KineDriver assets without mixing game profiles."""
     global _VIRTUAL_KDIS, _KDI_CACHE_KEY
     paths = _configured_paths(context)
-    cache_key = shared_packages._package_config_key(
-        paths.install_root, paths.oodle_dll, paths.usmap_path
+    cache_key = (
+        *shared_packages._package_config_key(
+            paths.install_root, paths.oodle_dll, paths.usmap_path
+        ),
+        hashlib.sha256(paths.aes_key.encode("utf-8")).hexdigest(),
     )
     if force or cache_key != _KDI_CACHE_KEY:
         result = shared_packages._run_gargoyle(
@@ -82,6 +86,7 @@ def refresh_kdi_index(context, *, force=False) -> list[str]:
             paths.usmap_path,
             path_filter="_KDI",
             profile=PROFILE,
+            aes_key=paths.aes_key,
         )
         _VIRTUAL_KDIS = sorted(
             (
@@ -167,12 +172,24 @@ def _post_skeleton(
             else None
         )
     )
-    if kdi_virtual_path in available_kdis:
+    matched_kdi_path = (
+        next(
+            (
+                path
+                for path in available_kdis
+                if path.casefold() == kdi_virtual_path.casefold()
+            ),
+            None,
+        )
+        if kdi_virtual_path
+        else None
+    )
+    if matched_kdi_path is not None:
         try:
-            kdi_asset = session.kdi_asset(kdi_virtual_path)
+            kdi_asset = session.kdi_asset(matched_kdi_path)
             secondary_assets = []
             for secondary_path in ff7_rigging._secondary_kdi_paths_for_main(
-                kdi_virtual_path, available_kdis
+                matched_kdi_path, available_kdis
             ):
                 try:
                     secondary_assets.append(
@@ -190,7 +207,7 @@ def _post_skeleton(
                 context.view_layer.objects.active = armature_obj
                 kdi_path = os.path.join(
                     temp_dir,
-                    os.path.basename(kdi_virtual_path) + ".json",
+                    os.path.basename(matched_kdi_path) + ".json",
                 )
                 with open(kdi_path, "w", encoding="utf-8") as stream:
                     json.dump(
@@ -221,7 +238,7 @@ def _post_skeleton(
         except Exception as exc:
             print(
                 f"  Warning: associated Remake KDI "
-                f"'{kdi_virtual_path}' could not be imported: {exc}"
+                f"'{matched_kdi_path}' could not be imported: {exc}"
             )
 
     return kdi_count
@@ -363,6 +380,7 @@ class FF7R_REMAKE_OT_import_kdi_game_packages(SQEX_LoggedOperator):
                 paths.oodle_dll,
                 paths.usmap_path,
                 profile=PROFILE,
+                aes_key=paths.aes_key,
             ) as session:
                 kdi_asset = session.kdi_asset(virtual_path)
             with tempfile.TemporaryDirectory(prefix="ff7r_remake_kdi_") as temp_dir:

@@ -544,11 +544,7 @@ def apply_effector(config: dict[str, Any], value: float) -> float:
         else:
             result = float(body["PY2"]) + float(body["Grad1"]) * (value - x2)
         if body.get("ByCoef"):
-            # The curve yields a dimensionless coefficient scaling the input
-            # rather than an absolute output value -- see the note on
-            # ByCoef above build_config. Multiply by the same (already
-            # input_coefficient-scaled) value the curve was evaluated at, so the
-            # wire's unit conversion cancels against output_coefficient.
+            # Curve returns a unitless multiplier on the (input_coefficient-scaled) input.
             result *= value
     elif effector_type == "EffectorLinkWith":
         result = _link_with_value(body, value)
@@ -557,13 +553,7 @@ def apply_effector(config: dict[str, Any], value: float) -> float:
     return result * float(config.get("output_coefficient", 1.0))
 
 
-# EffectorExpr carries a compiled Maya expression as RPN bytecode: `var N` pushes
-# input slot N, `push V` a literal, `op OP` pops and combines. CEDEC 2019 slides
-# 51-54 describe the compile pipeline but not the operator set; these ten are the
-# complete set actually used across the corpus's 913 expression bodies -- no
-# transcendentals appear at all. The arities were confirmed by simulation: every
-# one of those bodies leaves exactly one value on the stack, and no `var N` ever
-# exceeds its body's input count.
+# RPN bytecode operators used by EffectorExpr (`var N`, `push V`, `op OP`).
 EXPR_BINARY_OPS = {
     "add": lambda a, b: a + b,
     "sub": lambda a, b: a - b,
@@ -622,15 +612,7 @@ def target_value(config: dict[str, Any], value: float) -> float:
     if config["target_type"] == "TargetScale":
         scale = value * float(config.get("target_axis_sign", 1.0))
         if config.get("clamp_zero"):
-            # A TargetScale drives the bone's scale channel directly (its
-            # ScaleX/Y/Z fields are the neutral 1.0), so a negative result would
-            # invert the bone rather than shrink it. Measured across the corpus,
-            # every one of the 1205 curves feeding a ClampZero target stays
-            # positive throughout its authored domain -- the clamp is inert in
-            # the intended operating range and only engages under the linear
-            # extrapolation past a curve's edge that 563 of them carry, which is
-            # exactly the degenerate case the flag names. Scale targets never
-            # take a negative target_axis_sign, so clamping after it is safe.
+            # Scale targets never use negative target_axis_sign; clamp extrapolation >= 0 to avoid inverting.
             scale = max(scale, 0.0)
         return scale
     if config["target_type"] == "TargetTranslate":
@@ -1246,9 +1228,6 @@ def build_source_config(source_node: dict[str, Any], armature: Any) -> dict[str,
     if not source_bones:
         raise ValueError(strings.MESSAGE_SOURCE_NODE_NAMES_NO_SOURCE_BONE.format(value=(source_node['operator_index'])))
     if len(weights) != len(source_bones):
-        # Weights are optional in principle; an equal mix is the only sane
-        # reading when the arrays disagree, and it matches the all-ones
-        # authoring style that half the corpus's multi-source nodes use.
         weights = [1.0] * len(source_bones)
     if source_body.get("MirrorParams", {}).get("EnableMirroring"):
         raise ValueError(strings.MESSAGE_SCALAR_STAGE_DOES_NOT_YET_SUPPORT_MIRRORED_SOURCE_NODE.format(value=(source_node['operator_index'])))
@@ -1302,21 +1281,7 @@ def build_config(link: dict[str, Any], node_by_index: dict[int, dict[str, Any]],
         "EffectorLinkWith",
     }:
         raise ValueError(strings.MESSAGE_UNSUPPORTED_SCALAR_EFFECTOR.format(value=(effector_node['operator_type'])))
-    # ByCoef makes the effector's curve return a coefficient that scales its own
-    # input (output = input * curve(input)) instead of an absolute output value.
-    # Inferred from the corpus rather than from documentation, but the evidence
-    # is uniform across all 932 occurrences in 239 of 531 sampled KDI files:
-    # every one is same-channel (BendS->BendS or BendT->BendT), every one has
-    # input_coefficient * output_coefficient == 1.0 exactly (so the effector is
-    # operating on a unitless ratio), and every curve value lies within
-    # [-1.0, 0.6] -- fractions, never the absolute angles seen elsewhere (which
-    # reach 600). The rigs read correctly too: the usual shape is
-    # "L_UpperArm_a BendS -> L_Bust_Spo BendS at 0.3", i.e. secondary motion
-    # following its driver at a fraction of the angle. The flag never appears on
-    # EffectorEZParamLinkLinear (0 of 18,036 bodies), hence it is handled only in
-    # the Bezier branch of apply_effector.
-    # InputAsLogarithm has no occurrence anywhere in the corpus, so its semantics
-    # are still unknown and it keeps failing loudly rather than being guessed at.
+    # InputAsLogarithm semantics are unverified; fail loudly rather than guessing.
     if target_node["operator_type"] == "TargetScale" and target_body.get("InputAsLogarithm"):
         raise ValueError(
             strings.MESSAGE_TARGETSCALE_USES_UNSUPPORTED_INPUTASLOGARITHM.format(value=(target_node['operator_index']))
@@ -1413,18 +1378,7 @@ def build_effector_graph(
         incoming: dict[int, list[dict[str, Any]]],
         armature: Any,
 ) -> tuple[list[dict[str, Any]], int]:
-    """Flatten the effector DAG feeding one channel into an evaluation order.
-
-    KineDriver effectors are not restricted to a single source -> effector ->
-    target hop. Effectors chain (148 such edges across 29 corpus files even
-    before EffectorExpr is considered), and an EffectorExpr takes several inputs
-    at once, most of which come from other effectors rather than from sources.
-    So a channel is fed by a small DAG, which this resolves into a topologically
-    ordered node list evaluated by ``evaluate_effector_graph``.
-
-    A node's result may fan out to several consumers, so each operator is
-    emitted once and referenced by index.
-    """
+    """Flatten a chained/EffectorExpr DAG into topological evaluation order."""
     graph: list[dict[str, Any]] = []
     emitted: dict[Any, int] = {}
 
@@ -1584,15 +1538,9 @@ def resolve_quaternion_source(
         body: dict[str, Any],
         node_by_index: dict[int, dict[str, Any]],
 ) -> dict[str, Any] | None:
-    """The SourceRotate feeding a rotation target's ``SourceQuat``, if any.
+    """Return the SourceRotate referenced by ``SourceQuat``, or None when unset.
 
-    ``SourceQuat`` is only a real reference when it lands on a SourceRotate.
-    Across the corpus every one of the 730 values greater than zero does, but
-    ``0`` is the field's unset default rather than an index: of its 1,045
-    occurrences, 901 point at a Target operator (Oricns, Poscns, Scale,
-    BendSTRoll), which cannot supply a quaternion. Resolving by the referenced
-    operator's type covers both readings without having to guess which zeros
-    were meant literally.
+    Unset ``SourceQuat`` fields default to 0, so require the target node to be a SourceRotate.
     """
     index = body.get("SourceQuat", -1)
     if not isinstance(index, int) or index < 0:
@@ -1609,28 +1557,14 @@ def build_rotation_base_space(
         target_name: str,
         armature: Any,
 ) -> dict[str, Any]:
-    """Constants for a rotation target measured against a bone other than its parent.
+    """Constants for rebasing a NODE-space rotation target into Blender's parent-space delta.
 
-    KineDriver localises a target's result to its base space, which defaults to
-    the parent but can name any bone. Blender's ``rotation_quaternion`` is always
-    a delta in the *parent's* frame, so a NODE base space has to be rebased.
+    With R the computed delta::
 
-    With R the computed local delta, and rest/pose rotations in armature space::
+        basis = A @ parent_now^-1 @ base_now @ C @ R
 
-        target_now = base_now @ (base_rest^-1 @ target_rest) @ R
-        basis      = (parent_rest^-1 @ target_rest)^-1 @ parent_now^-1 @ target_now
-                   = A @ parent_now^-1 @ base_now @ C @ R
-
-    so only ``A = target_rest^-1 @ parent_rest`` and ``C = base_rest^-1 @
-    target_rest`` need baking; the two pose matrices are read at runtime. The
-    form is self-checking: when the base *is* the parent, A @ C collapses to
-    identity and this reduces to the plain parent-space path, and at rest pose
-    (parent_now = parent_rest, base_now = base_rest) it is identity too, so the
-    bone does not move.
-
-    All 512 non-PARENT rotation targets in the corpus are NODE -- typically a
-    cloth or jacket helper measured against C_Hip_a or a spine bone -- so GLOBAL
-    stays unimplemented rather than guessed at.
+    where ``A = target_rest^-1 @ parent_rest`` and ``C = base_rest^-1 @ target_rest``.
+    GLOBAL base space is unimplemented.
     """
     base_name = base_info.get("BoneName")
     if not base_name or base_name == "None":
@@ -1645,8 +1579,7 @@ def build_rotation_base_space(
     target_rest = target_bone.matrix_local.to_3x3()
     base_rest = armature.data.bones[base_name].matrix_local.to_3x3()
     parent = target_bone.parent
-    # A root bone's rest-local transform is just its armature-space rest, so the
-    # parent term drops out rather than needing an identity matrix.
+    # Root bones have no parent, so parent_rest drops out.
     target_rest_to_parent = (
         target_rest.inverted() @ parent.matrix_local.to_3x3() if parent
         else target_rest.inverted()
@@ -1689,9 +1622,6 @@ def build_rotation_config(
         "TargetBendRoll": {"Roll"},
         "TargetRotate": set(),
     }[rotation_type]
-    # Most EffectorExpr output goes to rotation channels rather than scalar ones
-    # (703 of its corpus wires, against 301 to Translate/Scale), so these inputs
-    # need the same simple-vs-graph split the scalar path uses.
     incoming_edges = incoming_edges or {}
     simple_by_parameter = {
         link["target"]["parameter"]: link
@@ -1700,10 +1630,7 @@ def build_rotation_config(
     }
     scalar_inputs = []
     seen_parameters = set()
-    # Only effector-produced wires are scalar channel inputs. A rotation target
-    # is also wired directly from a Source for its quaternion (RotateQuat /
-    # BendingQuat), which is resolved via SourceQuat instead and must not be
-    # mistaken for an unsupported channel.
+    # Direct Source->Target quaternion wires are resolved via SourceQuat, not as scalar channels.
     effector_edges = [
         edge for edge in incoming_edges.get(int(node["operator_index"]), [])
         if (node_by_index.get(int(edge["source"]["operator_index"])) or {})
@@ -1764,8 +1691,6 @@ def build_anchor_config(node: dict[str, Any], armature: Any, config_id: int) -> 
     target_name = body["TargetObjectBoneName"]
     source_names = list(body.get("SourceBoneNameArray") or [])
     weights = [float(value) for value in (body.get("WeightArray") or [])]
-    # Source-less constraints are filtered out before reaching here. Check
-    # the paired arrays' integrity; none in the 530-file corpus violates it.
     if not source_names or len(source_names) != len(weights):
         raise ValueError(
             strings.MESSAGE_CONSTRAINT_ON_BONE_HAS_SOURCE_BONE_S_BUT_WEIGHT_S.format(value=(node['operator_index']), target_name=(target_name), count=(len(source_names)), count_2=(len(weights)))
@@ -2359,13 +2284,7 @@ def build_scalar_drivers(
         node for node in graph["nodes"]
         if node["operator_type"] in {"TargetPoscns", "TargetOricns"}
     ]
-    # A constraint that names no source bone has nothing to track, so it can
-    # only be inert -- skip it rather than failing the whole rig. Rare and
-    # plainly vestigial: 3 occurrences across the 530-file corpus, all
-    # TargetOricns on a bone named C_HipWOsKdi, each still carrying a
-    # non-identity OffsetRotate left over from authoring. Three samples on one
-    # bone is far too little to justify inventing a "hold this fixed
-    # orientation" reading, which would pose the bone on a guess.
+    # Skip inert constraints with no source bone.
     sourceless_anchors = [
         node for node in anchor_nodes
         if not (node.get("body") or {}).get("SourceBoneNameArray")
@@ -2399,11 +2318,7 @@ def build_scalar_drivers(
         node for node in graph["nodes"]
         if node["operator_type"] in {"TargetBendSTRoll", "TargetBendRoll", "TargetRotate"}
     ]
-    # A TargetRotate is driven purely by its quaternion source -- it accepts no
-    # scalar inputs -- so one whose SourceQuat resolves to nothing has no way to
-    # move and is inert. 125 such operators across 56 corpus files, all from the
-    # unset-zero case above. Skip them for the same reason as the source-less
-    # constraints: an operator that cannot do anything should not fail the rig.
+    # Skip inert TargetRotate nodes with no quaternion source.
     undrivable_rotations = [
         node for node in rotation_nodes
         if node["operator_type"] == "TargetRotate"
@@ -2451,12 +2366,8 @@ def build_scalar_drivers(
     }
     skipped_conflicts = 0
     if additive:
-        # A secondary KDI pass may re-drive channels the main pass already owns
-        # (real for the hair _Phy chains on PC0010). Blender allows only one
-        # driver per channel, and the pre-physics layer is the one we can
-        # evaluate faithfully, so the incumbent wins and the newcomer is dropped.
-        # Rotation, direction, and anchor configs are dropped whole: a quaternion driven on
-        # only some of its components would be worse than not driving it at all.
+        # Blender allows one driver per channel; pre-physics passes win over secondary passes.
+        # Drop multi-component configs atomically so quaternions are never half-driven.
         def _keep(channels: list[tuple[str, int]]) -> bool:
             nonlocal skipped_conflicts
             if any(channel in existing for channel in channels):
@@ -2665,6 +2576,90 @@ def build_scalar_drivers(
     }
 
 
+def import_kdi_asset_data(
+    context: Any,
+    armature: Any,
+    asset: dict[str, Any],
+    source_path: Path,
+    raw: bytes | None = None,
+    *,
+    replace_previous_generated: bool = True,
+    additive: bool = False,
+    translation_axis_order: str = "YZX",
+    scale_axis_order: str = "YZX",
+    coordinate_profile: str = COORDINATE_PROFILE_REFERENCE,
+    source_label: str | None = None,
+) -> tuple[dict[str, Any], str]:
+    """Audit a decoded KDI asset dict in memory and build its drivers on armature."""
+    if not isinstance(asset, dict) or not isinstance(asset.get("Properties"), dict):
+        raise ValueError(strings.MESSAGE_KDI_JSON_DOES_NOT_CONTAIN_AN_OBJECT_WITH_PROPERTIES)
+    if raw is None:
+        raw = json.dumps([asset], ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    graph = kdi_audit.build_graph(asset, source_path, raw)
+    context.view_layer.update()
+    armature_audit = kdi_audit.build_armature_audit(armature, graph)
+    audit = kdi_audit.compose_report(graph, armature_audit)
+    report_text = json.dumps(audit, indent=2, ensure_ascii=False)
+    text_name = f"{kdi_audit.TEXT_BLOCK_PREFIX}{asset.get('Name') or source_path.stem}"
+    text_block = bpy.data.texts.get(text_name) or bpy.data.texts.new(text_name)
+    text_block.clear()
+    text_block.write(report_text)
+    graph_texts = []
+    if additive and GRAPH_TEXTS_PROPERTY in armature:
+        try:
+            graph_texts = list(json.loads(armature[GRAPH_TEXTS_PROPERTY]))
+        except (TypeError, ValueError):
+            graph_texts = []
+    if text_name not in graph_texts:
+        graph_texts.append(text_name)
+    armature[GRAPH_TEXTS_PROPERTY] = json.dumps(graph_texts)
+    if not audit.get("ready_for_driver_generation"):
+        blocker_count = len(audit.get("blockers", []))
+        raise ValueError(strings.MESSAGE_KDI_AUDIT_FOUND_BLOCKER_S_SEE_BLENDER_TEXT.format(blocker_count=(blocker_count), text_name=(text_name)))
+    if GENERATED_PROPERTY in armature and not additive:
+        # Additive imports deliberately keep the existing layer; the
+        # merge in build_scalar_drivers is what stacks onto it.
+        if not replace_previous_generated:
+            raise ValueError(strings.MESSAGE_A_GENERATED_KDI_LAYER_ALREADY_EXISTS)
+        remove_generated(armature)
+    result = build_scalar_drivers(
+        armature,
+        audit,
+        translation_axis_order=translation_axis_order,
+        scale_axis_order=scale_axis_order,
+        coordinate_profile=coordinate_profile,
+        additive=additive,
+    )
+    armature[SOURCE_PROPERTY] = source_label if source_label is not None else str(source_path.resolve())
+    success_message = (
+        strings.MESSAGE_CREATED_SCALAR_ROTATION_DIRECTION_AND_ANCHOR_DRIVERS_DISABLED.format(
+            value=(result['scalar_driver_count']),
+            value_2=(result['rotation_driver_count']),
+            value_3=(result['direction_driver_count']),
+            value_4=(result['anchor_driver_count']),
+            value_5=(result['scale_compensated_child_count']),
+            value_6=(result['hidden_helper_bone_count']),
+            translation_axis_order=(translation_axis_order),
+            scale_axis_order=(scale_axis_order),
+            coordinate_profile=(coordinate_profile),
+        )
+        + (
+            strings.MESSAGE_SKIPPED_SOURCE_LESS_CONSTRAINT_S.format(value=(result['sourceless_anchor_count']))
+            if result["sourceless_anchor_count"] else ""
+        )
+        + (
+            strings.MESSAGE_SKIPPED_SOURCELESS_TARGETROTATE_S.format(value=(result['undrivable_rotation_count']))
+            if result["undrivable_rotation_count"] else ""
+        )
+        + (
+            strings.MESSAGE_SKIPPED_ALREADY_DRIVEN_CHANNEL_S.format(value=(result['skipped_conflict_count']))
+            if result["skipped_conflict_count"] else ""
+        )
+        + strings.MESSAGE_AUDIT.format(text_name=(text_name))
+    )
+    return result, success_message
+
+
 class KDI_OT_step2_scalar_drivers(SQEX_LoggedOperator, ImportHelper):
     """Audit a KineDriver JSON file and build its drivers on the active armature"""
 
@@ -2702,11 +2697,7 @@ class KDI_OT_step2_scalar_drivers(SQEX_LoggedOperator, ImportHelper):
         options={"HIDDEN", "SKIP_SAVE"},
     )
 
-    # This operator is also driven headlessly, with an explicit coordinate_profile,
-    # by the package Skeleton/KDI importers -- _load_last_import_settings only
-    # takes effect via invoke() below (the loose-file, user-facing entry point),
-    # so those internal calls never have their caller-supplied axis orders fed
-    # back into what a user chose the last time they picked a KDI JSON directly.
+    # Only persist settings for interactive invoke(), so headless package imports don't overwrite them.
     _persisted_props = ("replace_previous_generated", "translation_axis_order", "scale_axis_order")
 
     def invoke(self, context: Any, event: Any):
@@ -2729,57 +2720,17 @@ class KDI_OT_step2_scalar_drivers(SQEX_LoggedOperator, ImportHelper):
         try:
             source_path = Path(self.filepath)
             asset, raw = kdi_audit.read_kdi(source_path)
-            graph = kdi_audit.build_graph(asset, source_path, raw)
-            context.view_layer.update()
-            armature_audit = kdi_audit.build_armature_audit(armature, graph)
-            audit = kdi_audit.compose_report(graph, armature_audit)
-            report_text = json.dumps(audit, indent=2, ensure_ascii=False)
-            text_name = f"{kdi_audit.TEXT_BLOCK_PREFIX}{asset.get('Name') or source_path.stem}"
-            text_block = bpy.data.texts.get(text_name) or bpy.data.texts.new(text_name)
-            text_block.clear()
-            text_block.write(report_text)
-            graph_texts = []
-            if self.additive and GRAPH_TEXTS_PROPERTY in armature:
-                try:
-                    graph_texts = list(json.loads(armature[GRAPH_TEXTS_PROPERTY]))
-                except (TypeError, ValueError):
-                    graph_texts = []
-            if text_name not in graph_texts:
-                graph_texts.append(text_name)
-            armature[GRAPH_TEXTS_PROPERTY] = json.dumps(graph_texts)
-            if not audit.get("ready_for_driver_generation"):
-                blocker_count = len(audit.get("blockers", []))
-                raise ValueError(strings.MESSAGE_KDI_AUDIT_FOUND_BLOCKER_S_SEE_BLENDER_TEXT.format(blocker_count=(blocker_count), text_name=(text_name)))
-            if GENERATED_PROPERTY in armature and not self.additive:
-                # Additive imports deliberately keep the existing layer; the
-                # merge in build_scalar_drivers is what stacks onto it.
-                if not self.replace_previous_generated:
-                    raise ValueError(strings.MESSAGE_A_GENERATED_KDI_LAYER_ALREADY_EXISTS)
-                remove_generated(armature)
-            result = build_scalar_drivers(
+            _result, success_message = import_kdi_asset_data(
+                context,
                 armature,
-                audit,
+                asset,
+                source_path,
+                raw,
+                replace_previous_generated=self.replace_previous_generated,
+                additive=self.additive,
                 translation_axis_order=self.translation_axis_order,
                 scale_axis_order=self.scale_axis_order,
                 coordinate_profile=self.coordinate_profile,
-                additive=self.additive,
-            )
-            armature[SOURCE_PROPERTY] = str(source_path.resolve())
-            success_message = (
-                strings.MESSAGE_CREATED_SCALAR_ROTATION_DIRECTION_AND_ANCHOR_DRIVERS_DISABLED.format(value=(result['scalar_driver_count']), value_2=(result['rotation_driver_count']), value_3=(result['direction_driver_count']), value_4=(result['anchor_driver_count']), value_5=(result['scale_compensated_child_count']), value_6=(result['hidden_helper_bone_count']), translation_axis_order=(self.translation_axis_order), scale_axis_order=(self.scale_axis_order), coordinate_profile=(self.coordinate_profile))
-                + (
-                    strings.MESSAGE_SKIPPED_SOURCE_LESS_CONSTRAINT_S.format(value=(result['sourceless_anchor_count']))
-                    if result["sourceless_anchor_count"] else ""
-                )
-                + (
-                    strings.MESSAGE_SKIPPED_SOURCELESS_TARGETROTATE_S.format(value=(result['undrivable_rotation_count']))
-                    if result["undrivable_rotation_count"] else ""
-                )
-                + (
-                    strings.MESSAGE_SKIPPED_ALREADY_DRIVEN_CHANNEL_S.format(value=(result['skipped_conflict_count']))
-                    if result["skipped_conflict_count"] else ""
-                )
-                + strings.MESSAGE_AUDIT.format(text_name=(text_name))
             )
             self._save_last_import_settings(context)
             report(self, {"INFO"}, success_message)

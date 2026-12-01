@@ -28,6 +28,7 @@ from ..games.remake import profile as remake_profile
 from . import operators
 from ..formats.unreal_mesh import importer as generic_unreal_importer
 from ..formats.unreal_mesh import animations as generic_unreal_animations
+from ..formats.unreal_mesh import niagara as generic_unreal_niagara
 from ..formats.unreal_mesh import sequences as generic_sequences
 
 
@@ -52,7 +53,6 @@ class TOPBAR_MT_file_import_ue_talisman(Menu):
 
 
 def _category_heading(layout, text):
-    # Labels are non-clickable headings in Blender menus.
     layout.separator()
     layout.label(text=text)
     layout.separator()
@@ -109,7 +109,7 @@ class TOPBAR_MT_file_import_ue_talisman_ff7r(Menu):
             (game_packages.FF7R_REBIRTH_OT_import_skeleton_game_packages, strings.LABEL_SKELETON_ONLY),
             (animations.FF7R_REBIRTH_OT_apply_animation_game_packages, strings.LABEL_ANIMATION),
             (game_packages.FF7R_REBIRTH_OT_import_kdi_game_packages, strings.LABEL_KINEDRIVER),
-            (rebirth_niagara.FF7R_REBIRTH_OT_import_niagara_game_packages, strings.LABEL_NIAGARA_MESH_RESOURCES),
+            (rebirth_niagara.FF7R_REBIRTH_OT_import_niagara_game_packages, strings.LABEL_NIAGARA),
             (game_packages.FF7R_REBIRTH_OT_import_nearby_mec_terrain, strings.LABEL_NEARBY_UMAP_TERRAIN_EXPERIMENTAL),
         ):
             rebirth_importers.operator(operator.bl_idname, text=label)
@@ -246,6 +246,10 @@ class TOPBAR_MT_file_import_ue_talisman_generic(Menu):
         layout.operator(
             generic_unreal_animations.SQEX_OT_import_generic_unreal_animation.bl_idname,
             text=strings.LABEL_ANIMATION,
+        )
+        layout.operator(
+            generic_unreal_niagara.SQEX_OT_import_generic_unreal_niagara.bl_idname,
+            text=strings.LABEL_NIAGARA,
         )
 
 

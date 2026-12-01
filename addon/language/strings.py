@@ -25,6 +25,7 @@ from .labels import *  # Editable interface labels.
 from .tooltip_import import GENERIC_ANIMATION_MONTAGE_SLOT
 from .tooltip_import import MAP_DEFER_STREAMING_MAPS, MAP_IMPORT_HEIGHT_FOG
 from .tooltip_import import MAP_RELOAD_STREAMING_MAPS
+from .tooltip_import import MAP_IMPORT_NIAGARA
 from .tooltip_preferences import PREFERENCES_PRUNE_MATERIAL_TEXTURES
 from .messages import *  # Editable messages and reports.
 from .bridge_messages import localize_bridge_message
@@ -89,6 +90,8 @@ from .tooltip_import import (
     GENERIC_SEQUENCE_LOAD_MISSING,
     GENERIC_SEQUENCE_REPLACE_EXISTING,
     GENERIC_SEQUENCE_BINDING_OVERRIDES,
+    GENERIC_NIAGARA_DESCRIPTION,
+    GENERIC_NIAGARA_INDEX_DESCRIPTION,
     GENERIC_NANITE_MODE,
     GENERIC_NANITE_AUTO,
     GENERIC_NANITE_NATIVE,

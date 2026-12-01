@@ -32,6 +32,14 @@ dedication; the license text is available at
 <https://github.com/nfrechette/acl/blob/develop/LICENSE>. No ACL source or
 binary is bundled here.
 
+## DirectX Shader Compiler (DXC)
+
+Talisman ships the unmodified Windows x64 `dxc.exe` and `dxcompiler.dll` from
+[Microsoft's DirectX Shader Compiler v1.8.2505.1 release](https://github.com/microsoft/DirectXShaderCompiler/releases/tag/v1.8.2505.1).
+The release assigns the University of Illinois/NCSA Open Source License to both
+files. The release license and upstream third-party notices are in
+`addon/formats/niagara/dxc/`. Talisman uses DXC to disassemble cooked shaders.
+
 ## Other bundled dependencies
 
 `addon/bridge/` also ships the transitive NuGet dependencies CUE4Parse pulls in

@@ -12,7 +12,7 @@ from .map_import import collect_level_streaming_asset_paths
 
 
 _OPTIONS = ("cue4parse_profile", "path_filter", "import_lights", "lod_mode", "import_originals", "import_sway", "lod_quality", "lod_level",
-            "nanite_mode", "max_nanite_triangles", "nanite_cache_mb")
+            "nanite_mode", "max_nanite_triangles", "nanite_cache_mb", "import_niagara")
 
 
 def validate_source(operator, session):

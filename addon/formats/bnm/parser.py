@@ -1,18 +1,4 @@
-"""Parse FF7 Rebirth Bonamik (``*_BNM``) data without simulating it.
-
-The package gargoyle returns a mapping-compatible representation of a cooked
-``SQEX_BonamikAsset``.  FModel-style one-element JSON arrays work too.  The
-parser keeps every mapped property intact while adding the indexes needed by a
-future physics backend:
-
-* a SkeletalMesh's authored ``BonamikDataList`` paths;
-* BNM bodies resolved to their ultimate skeleton anchor bone; and
-* the link, cone, KDI and collision-shape records touching a selected bone.
-
-No coordinate conversion happens here.  Bonamik values remain in the game's
-authored Unreal-space units until a real simulator defines its own conversion
-contract.
-"""
+"""Parse FF7 Rebirth Bonamik (``*_BNM``) data without simulating or converting coordinates."""
 
 from __future__ import annotations
 
@@ -333,5 +319,4 @@ def physics_values_for_bone(
     return asset.physics_for_bone(bone_name).body_values
 
 
-# A descriptive alias for callers that read a gargoyle SkeletalMesh payload.
 bnm_paths_from_skeletal_mesh = associated_bnm_paths

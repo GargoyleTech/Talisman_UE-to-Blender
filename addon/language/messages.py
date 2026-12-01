@@ -437,9 +437,6 @@ MESSAGE_IMPORTED_MATINEE_CUTSCENE_S_ACTOR_CAMERA_OBJECT_S = 'Imported {count} {g
 # Used by: games/rebirth/importers/packages.py
 MESSAGE_IMPORTED_NEARBY_UNTEXTURED_LOWEST_LOD_MEC_TERRAIN_FROM_MAP_S = 'Imported nearby untextured lowest-LoD MEC terrain from {maps_with_geometry} map(s)'
 
-# Used by: games/rebirth/importers/niagara.py
-MESSAGE_IMPORTED_NIAGARA_MESH_MATERIAL_OBJECT_S_MESH_DATABLOCK_S_NON_M = 'Imported {object_count} Niagara mesh/material object(s), {mesh_count} mesh datablock(s); {skipped} non-mesh renderer(s) skipped.'
-
 # Used by: games/rebirth/importers/packages.py
 MESSAGE_IMPORTED_PACKAGE_CUTSCENE_INTO_COLLECTION_OBJECT_S = "Imported package cutscene '{cutscene_name}' into collection '{name}' ({object_count} object(s)"
 
@@ -477,7 +474,7 @@ MESSAGE_IMPORTED_UNREAL_MESH_ES_ASSET_FAILURES_UNAVAILABLE_TEXTURES_UN = 'Import
 MESSAGE_IMPORTED_UNREAL_UMAP_S_PLACEMENTS_MISSING_MESH_ASSETS_ASSET_FA = 'Imported {imported:,} Unreal UMAP(s), {created_total:,} placements, {count:,} missing mesh assets; {count_2:,} asset failures, {texture_failures:,} unavailable textures, {material_failures:,} unreadable materials. {geometry_note} See console for details.'
 
 # Used by: games/rebirth/importers/packages.py
-MESSAGE_IMPORTS_COORDINATE0_COORDINATE3_SKIN_WEIGHTS_AND_RMI_SURFACE_M = 'Imports Coordinate0-Coordinate3, skin weights, and RMI_Surface materials.'
+MESSAGE_IMPORTS_COORDINATE0_COORDINATE3_SKIN_WEIGHTS_AND_RMI_SURFACE_M = 'Imports Coordinate0-Coordinate3, skin weights, and RMI_Surface and RM_Particle materials.'
 
 # Used by: games/conventional_mesh.py
 MESSAGE_IMPORTS_MESH_GEOMETRY_UVS_TANGENTS_AND_MATERIAL_SLOTS = 'Imports mesh geometry, UVs, tangents, and material slots.'
@@ -727,9 +724,23 @@ MESSAGE_NESTED_T3D_ACTOR_BLOCK = 'Nested T3D actor block'
 
 # Used by: games/rebirth/importers/niagara.py
 MESSAGE_NIAGARA_ASSET_LIST_FAILED = 'Niagara asset list failed: {exc}'
+MESSAGE_NIAGARA_IMPORT_FAILED = 'Niagara import failed: {exc}'
+MESSAGE_NIAGARA_MAP_IMPORT_COUNT = '. Imported {count} Niagara systems or mesh fallbacks.'
+MESSAGE_NO_NIAGARA_SYSTEMS_OR_MESHES_IMPORTED = 'No Niagara systems or referenced meshes could be imported. See the console for details.'
+MESSAGE_IMPORTED_NIAGARA_SYSTEMS_AND_MESHES = 'Imported Niagara systems ({systems}) and mesh fallback objects ({meshes}).'
+MESSAGE_NIAGARA_OMITTED_EMITTERS = 'Omitted emitters: {emitters}'
+MESSAGE_NIAGARA_OMITTED_EVENTS = 'Event output omitted from emitters: {emitters}'
+MESSAGE_NIAGARA_OMITTED_COLLISIONS = 'Scene collision is not simulated for emitters: {emitters}'
+MESSAGE_NIAGARA_EVENT_SPACE_APPROXIMATION = 'Event space conversion is approximate for differently transformed emitters: {emitters}'
+MESSAGE_NIAGARA_DEFAULT_MESH_SAMPLES = 'Static mesh sampling uses cooked default meshes and approximates source motion for emitters: {emitters}'
+MESSAGE_NIAGARA_SCENE_COLLISION_PREVIEW = 'GPU scene-depth collision uses preview collection "{collection}"; link collision meshes to it.'
+MESSAGE_NIAGARA_PARTIAL_IMPORTS_SEE_CONSOLE = ' {count} system(s) had partial simulations. See the console for details.'
 
-# Used by: games/rebirth/importers/niagara.py
-MESSAGE_NIAGARA_MESH_IMPORT_FAILED = 'Niagara mesh import failed: {exc}'
+# Used by: formats/unreal_mesh/niagara.py
+MESSAGE_LOAD_THE_NIAGARA_LIST_FIRST = 'Load the Niagara list first.'
+MESSAGE_REFRESH_THE_NIAGARA_LIST_AFTER_CHANGING_THE_GAME_PROFILE = 'Refresh the Niagara list after changing the game profile or path filter.'
+MESSAGE_FOUND_NIAGARA_ASSETS = 'Found {count:,} NiagaraSystem assets.'
+MESSAGE_NIAGARA_INDEXING_FAILED = 'Niagara indexing failed: {exc}'
 
 # Used by: formats/unreal_mesh/sequence_import.py
 MESSAGE_NONPOSITIVE_ANIMATION_PLAYRATE_IS_NOT_SUPPORTED_USE_BREVERSE_F = 'Nonpositive animation PlayRate is not supported; use bReverse for reverse playback.'
@@ -757,9 +768,6 @@ MESSAGE_NON_LINEAR_SECTION_EASING_APPROXIMATED_AS_LINEAR = 'Non-linear section e
 
 # Used by: formats/unreal_mesh/sequence_import.py
 MESSAGE_NON_LOCAL_SEQUENCE_BINDING_ID_IS_NOT_RESOLVED = 'Non-local sequence binding ID is not resolved: {reference}'
-
-# Used by: games/rebirth/importers/niagara.py
-MESSAGE_NON_MESH_RENDERERS_ARE_NOT_IMPORTED = 'Non-mesh renderers are not imported.'
 
 # Used by: formats/unreal_mesh/sequence_import.py
 MESSAGE_NON_RELATIVE_ATTACHMENT_RULES_NOT_IMPORTED = 'Non-relative attachment rules not imported: {value}'
@@ -835,9 +843,6 @@ MESSAGE_NO_PACKAGE_CONTAINERS_WERE_MOUNTED_CHECK_THE_FOLDER_CUE4PARSE = 'No pack
 
 # Used by: formats/niagara/package_data.py
 MESSAGE_NO_READABLE_MESH_ENTRIES = '{name}: no readable mesh entries.'
-
-# Used by: games/rebirth/importers/niagara.py
-MESSAGE_NO_READABLE_NIAGARA_MESH_RESOURCES_WERE_IMPORTED = 'No readable Niagara mesh resources were imported. '
 
 # Used by: games/rebirth/importers/niagara.py
 MESSAGE_NO_READABLE_PACKAGE_HEADERS_WERE_FOUND_IN_THIS_FOLDER = 'No readable package headers were found in this folder.'
@@ -976,9 +981,6 @@ MESSAGE_RESERVED_PROPERTY_ALREADY_EXISTS_ON_THE_JAW_CONTROL = "Reserved property
 
 # Used by: games/rebirth/importers/niagara.py
 MESSAGE_RESOURCE_FAILURE_S_SEE_CONSOLE = ' {count} resource failure(s); see console.'
-
-# Used by: games/rebirth/importers/niagara.py
-MESSAGE_RESOURCE_FAILURE_S_SEE_CONSOLE_76CD4C34 = '{count} resource failure(s); see console.'
 
 # Used by: games/conventional_animation.py
 MESSAGE_REST_POSE_DIFFERS_FROM_THE_ANIMATION_BIND_POSE_BY_IMPORT_THE_P = "'{name}' rest pose differs from the animation bind pose by {error:.3f}. Import the package Skeleton for the expected bone frame."

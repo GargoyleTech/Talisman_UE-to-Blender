@@ -43,7 +43,6 @@ from ...core.blender.material_nodes import (  # noqa: F401 - legacy helper expor
 
 _CSV_NAME = "texture_hashes.csv"
 
-# Module-level table; populated by load_hash_table()
 _hash_table: dict[str, str] = {}
 _image_loader_override = None
 _texture_limits = (0, 0)
@@ -221,7 +220,6 @@ def load_image(game_path: str, tex_root: str, tex_ext: str,
         return None
 
     if tex_index is not None:
-        # Filename-only mode: extract the last path segment (no extension) and look it up.
         stem = _strip_ue_suffix(game_path).rstrip('/').rsplit('/', 1)[-1]
         ext  = tex_ext.lstrip('.')
         key  = (stem + '.' + ext).lower()
@@ -414,7 +412,7 @@ def _setup_nodes_standard(mat, hashes: list, tex_root: str, tex_ext: str,
         return _make_tex_node(nt, game_path, tex_root, tex_ext, color_space, loc,
                               tex_index=tex_index)
 
-    # Slot 4: Occlusion — built first to wire into the Mix node
+    # Built first to wire into Base Color Mix.
     occ_path = slot(4)
     occ_node = None
     if occ_path and not _is_const_white(occ_path) and not _is_const_black(occ_path):
@@ -422,7 +420,6 @@ def _setup_nodes_standard(mat, hashes: list, tex_root: str, tex_ext: str,
         if occ_node:
             occ_node.label = 'Occlusion'
 
-    # Slot 0: Base Color
     base_path = slot(0)
     if _is_const_white(base_path):
         bsdf.inputs['Base Color'].default_value = (1.0, 1.0, 1.0, 1.0)
@@ -439,7 +436,6 @@ def _setup_nodes_standard(mat, hashes: list, tex_root: str, tex_ext: str,
             else:
                 links.new(bc_node.outputs['Color'], bsdf.inputs['Base Color'])
 
-    # Slot 1: Metalness
     met_path = slot(1)
     if _is_const_white(met_path):
         bsdf.inputs['Metallic'].default_value = 1.0
@@ -451,7 +447,6 @@ def _setup_nodes_standard(mat, hashes: list, tex_root: str, tex_ext: str,
             n.label = 'Metalness'
             links.new(n.outputs['Color'], bsdf.inputs['Metallic'])
 
-    # Slot 2: Normal
     nrm_path = slot(2)
     if nrm_path and not _is_const_white(nrm_path) and not _is_const_black(nrm_path):
         n = make_tex(nrm_path, 'Non-Color', (_COL_TEX, -100))
@@ -462,7 +457,6 @@ def _setup_nodes_standard(mat, hashes: list, tex_root: str, tex_ext: str,
             nm = _make_normal_map(nt, links, n.outputs['Color'], (_COL_MID, -100))
             links.new(nm.outputs['Normal'], bsdf.inputs['Normal'])
 
-    # Slot 3: Roughness
     rgh_path = slot(3)
     if _is_const_white(rgh_path):
         bsdf.inputs['Roughness'].default_value = 1.0
@@ -474,7 +468,6 @@ def _setup_nodes_standard(mat, hashes: list, tex_root: str, tex_ext: str,
             n.label = 'Roughness'
             links.new(n.outputs['Color'], bsdf.inputs['Roughness'])
 
-    # Slot 5: Alpha
     alp_path = slot(5)
     if _is_const_white(alp_path):
         bsdf.inputs['Alpha'].default_value = 1.0
@@ -488,7 +481,6 @@ def _setup_nodes_standard(mat, hashes: list, tex_root: str, tex_ext: str,
             if hasattr(mat, 'blend_method'):
                 mat.blend_method = 'BLEND'
 
-    # Slot 6: Specular Anisotropy
     spc_path = slot(6)
     if spc_path:
         spc_socket = (
@@ -561,7 +553,7 @@ def _setup_nodes_9slot(mat, hashes: list, tex_root: str, tex_ext: str,
             links.new(uv2.outputs['UV'], n.inputs['Vector'])
         return n
 
-    # Slot 9: Detail AO (UV2) — built first so it can be wired into the color mix.
+    # Built first to wire into Base Color Mix.
     det_ao_path = slot(9)
     det_ao_out  = None
     if det_ao_path and not _is_const_white(det_ao_path) and not _is_const_black(det_ao_path):
@@ -570,7 +562,6 @@ def _setup_nodes_9slot(mat, hashes: list, tex_root: str, tex_ext: str,
             det_ao.label = 'Detail AO (UV2)'
             det_ao_out = det_ao.outputs['Color']
 
-    # Slot 4: Occlusion (UV1) — combined with Detail AO if both present.
     occ_path = slot(4)
     occ_out   = None
     if occ_path and not _is_const_white(occ_path) and not _is_const_black(occ_path):
@@ -579,7 +570,6 @@ def _setup_nodes_9slot(mat, hashes: list, tex_root: str, tex_ext: str,
             occ_node.label = 'Occlusion'
             occ_out = occ_node.outputs['Color']
 
-    # Merge AO sources: UV1 × UV2 (whichever are present).
     final_ao_out = None
     if occ_out and det_ao_out:
         final_ao_out = _mix_rgb(nt, links, occ_out, det_ao_out,
@@ -589,7 +579,6 @@ def _setup_nodes_9slot(mat, hashes: list, tex_root: str, tex_ext: str,
     elif det_ao_out:
         final_ao_out = det_ao_out
 
-    # Slot 0: Base Color.
     bc_out = None
     base_path = slot(0)
     if _is_const_white(base_path):
@@ -602,7 +591,7 @@ def _setup_nodes_9slot(mat, hashes: list, tex_root: str, tex_ext: str,
             bc_node.label = 'Base Color'
             bc_out = bc_node.outputs['Color']
 
-    # Slot 6: Color Override — replaces slot 0 when present.
+    # Slot 6: Color Override replaces slot 0 when present.
     ov_path = slot(6)
     if _is_const_white(ov_path):
         bc_out = None
@@ -623,7 +612,6 @@ def _setup_nodes_9slot(mat, hashes: list, tex_root: str, tex_ext: str,
         else:
             links.new(bc_out, bsdf.inputs['Base Color'])
 
-    # Slot 1: Metalness.
     met_path = slot(1)
     if _is_const_white(met_path):
         bsdf.inputs['Metallic'].default_value = 1.0
@@ -635,7 +623,6 @@ def _setup_nodes_9slot(mat, hashes: list, tex_root: str, tex_ext: str,
             n.label = 'Metalness'
             links.new(n.outputs['Color'], bsdf.inputs['Metallic'])
 
-    # Slot 2: Normal (UV1) + Slot 8: Detail Normal (UV2) overlay.
     nrm_path     = slot(2)
     det_nrm_path = slot(8)
     nrm_tex_out  = None
@@ -662,7 +649,6 @@ def _setup_nodes_9slot(mat, hashes: list, tex_root: str, tex_ext: str,
                               legacy_curves_loc=(_COL_MID - 150, -100))
         links.new(nm.outputs['Normal'], bsdf.inputs['Normal'])
 
-    # Slot 3: Roughness.
     rgh_path = slot(3)
     if _is_const_white(rgh_path):
         bsdf.inputs['Roughness'].default_value = 1.0
@@ -674,7 +660,6 @@ def _setup_nodes_9slot(mat, hashes: list, tex_root: str, tex_ext: str,
             n.label = 'Roughness'
             links.new(n.outputs['Color'], bsdf.inputs['Roughness'])
 
-    # Slot 5: Alpha.
     alp_path = slot(5)
     if _is_const_white(alp_path):
         bsdf.inputs['Alpha'].default_value = 1.0
@@ -758,7 +743,7 @@ def _setup_nodes_10slot(mat, hashes: list, tex_root: str, tex_ext: str,
 
     use_base_fields = not any(slot(i) for i in range(5, 10))
 
-    # Index 9: AO — built first to wire into the Mix node
+    # Built first to wire into Base Color Mix.
     ao_node = None
     ao_path = slot(3) if use_base_fields else slot(9)
     if ao_path and not _is_const_white(ao_path) and not _is_const_black(ao_path):
@@ -807,7 +792,6 @@ def _setup_nodes_10slot(mat, hashes: list, tex_root: str, tex_ext: str,
                 n.label = 'Metalness (UV1)'
                 links.new(n.outputs['Color'], bsdf.inputs['Metallic'])
 
-    # Normal
     nrm_path = slot(2) if use_base_fields else slot(7)
     if nrm_path and not _is_const_white(nrm_path) and not _is_const_black(nrm_path):
         make_nrm_tex = make_tex_uv1 if use_base_fields else make_tex
@@ -818,7 +802,6 @@ def _setup_nodes_10slot(mat, hashes: list, tex_root: str, tex_ext: str,
                                   (_10_CX_MID, -100))
             links.new(nm.outputs['Normal'], bsdf.inputs['Normal'])
 
-    # Roughness
     rgh_path = slot(4) if use_base_fields else slot(8)
     if _is_const_white(rgh_path):
         bsdf.inputs['Roughness'].default_value = 1.0
@@ -912,7 +895,6 @@ def _setup_nodes_extended(mat, hashes: list, tex_root: str, tex_ext: str,
         IDX_DET_RGH   = 9
         IDX_DET_AO    = 10
 
-    # Slot 4: AO
     ao_path    = slot(4)
     ao_tex_out = None
     if ao_path and not _is_const_white(ao_path) and not _is_const_black(ao_path):
@@ -921,7 +903,6 @@ def _setup_nodes_extended(mat, hashes: list, tex_root: str, tex_ext: str,
             ao_node.label = 'AO'
             ao_tex_out = ao_node.outputs['Color']
 
-    # Detail AO (UV2) → multiply by AO
     det_ao_path  = slot(IDX_DET_AO)
     final_ao_out = ao_tex_out
     if det_ao_path and not _is_const_white(det_ao_path) and not _is_const_black(det_ao_path):
@@ -934,7 +915,6 @@ def _setup_nodes_extended(mat, hashes: list, tex_root: str, tex_ext: str,
             else:
                 final_ao_out = det_ao.outputs['Color']
 
-    # Slot 0: Base Color
     bc_path = slot(0)
     bc_out  = None
     if _is_const_white(bc_path):
@@ -947,9 +927,7 @@ def _setup_nodes_extended(mat, hashes: list, tex_root: str, tex_ext: str,
             bc_node.label = 'Base Color'
             bc_out = bc_node.outputs['Color']
 
-    # Color Override — replaces slot 0. In the true 14-slot layout this is
-    # slot 7, the base layer's _CM map: slot 0 is a constant white in every
-    # sampled two-layer mesh type, so the colour genuinely lives here.
+    # Color Override replaces slot 0 (equivalent to slot 7 _CM in the 14-slot layout).
     ov_path = slot(IDX_OVERRIDE)
     if _is_const_white(ov_path):
         bc_out = None
@@ -984,7 +962,6 @@ def _setup_nodes_extended(mat, hashes: list, tex_root: str, tex_ext: str,
             met_node.label = 'Metalness'
             met_out = met_node.outputs['Color']
 
-    # Detail Metalness (UV2) — 12-slot only
     if IDX_DET_METAL is not None:
         det_met_path = slot(IDX_DET_METAL)
         if det_met_path and not _is_const_white(det_met_path) and not _is_const_black(det_met_path):
@@ -1013,7 +990,6 @@ def _setup_nodes_extended(mat, hashes: list, tex_root: str, tex_ext: str,
             nrm_node.label = 'Normal'
             nrm_tex_out = nrm_node.outputs['Color']
 
-    # Detail Normal (UV2) → overlay-blend before NormalMap node
     det_nrm_path = slot(IDX_DET_NRM)
     if det_nrm_path and not _is_const_white(det_nrm_path) and not _is_const_black(det_nrm_path):
         det_nrm = make_tex(det_nrm_path, 'Non-Color', (_EX_CX_TEX, -1100), use_uv2=True)
@@ -1032,7 +1008,6 @@ def _setup_nodes_extended(mat, hashes: list, tex_root: str, tex_ext: str,
                               legacy_curves_loc=(_EX_CX_MID + 100, 300))
         links.new(nm.outputs['Normal'], bsdf.inputs['Normal'])
 
-    # Slot 3: Roughness
     rgh_path = slot(3)
     rgh_out  = None
     if _is_const_white(rgh_path):
@@ -1045,7 +1020,6 @@ def _setup_nodes_extended(mat, hashes: list, tex_root: str, tex_ext: str,
             rgh_node.label = 'Roughness'
             rgh_out = rgh_node.outputs['Color']
 
-    # Detail Roughness (UV2)
     det_rgh_path = slot(IDX_DET_RGH)
     if det_rgh_path and not _is_const_white(det_rgh_path) and not _is_const_black(det_rgh_path):
         det_rgh = make_tex(det_rgh_path, 'Non-Color', (_EX_CX_TEX, -1400), use_uv2=True)
@@ -1081,51 +1055,29 @@ _TL_OUT   =  650
 
 def _setup_nodes_two_layer(mat, hashes: list, tex_root: str, tex_ext: str,
                            tex_index=None) -> None:
-    """The real 14-slot layout, transcribed from the MEC base-pass pixel shader.
+    """14-slot layout transcribed from the MEC base-pass pixel shader.
 
-    Identification note: ``RMI_Surface_Standard_Wide_Detail`` is our current
-    best guess for the RMI equivalent of this specific larger texture-slot-count
-    (14-slot) Massive Environment material variant. Its enabled static switches
-    are Color_, Metallic_, Normal_, Roughness_, Occlusion_, Detail_,
-    WideOcclusion_, DetailNormal_, DetailRoughness_, DetailOcclusion_,
-    Coordinate0_/1_/2_, and Standard_. That inference comes from the rock
-    materials that use this RMI_Surface variant. The shader interpretation and
-    flag correspondence remain evidence-based rather than a confirmed one-to-
-    one mapping; do not generalize it to other RMI_Surface materials.
-
-    Slots (FMassiveEnvironmentMaterialInfo order). Layer 1 samples with UV1,
-    layer 2 with UV2 - the shader takes them from COLOR.xy and COLOR.zw:
+    Slots (FMassiveEnvironmentMaterialInfo order; UV1 for layer 1, UV2 for layer 2):
 
         0  layer 1 base colour   (constant white in ~99% of mesh types)
         1  layer 1 metalness     2  layer 1 normal
         3  layer 1 roughness     4  layer 1 AO
-        5  alpha                 - never sampled by the shader
-        6  mask                  - written straight to a GBuffer channel we
-                                   have no equivalent for; left unwired
-        7  _CM                   layer 1's actual colour map
-        8  reserved              - never even loaded by the shader
+        5  alpha                 - unused by shader
+        6  mask                  - GBuffer-only; unwired
+        7  _CM                   layer 1 colour map
+        8  reserved              - unused by shader
         9  layer 2 base colour  10  layer 2 metalness  11 layer 2 normal
        12  layer 2 roughness    13  layer 2 AO
 
-    Combines, exactly as the shader computes them:
+    Shader equations:
 
         albedo    = sRGB_decode( Overlay( base = sRGB(slot7),
                                           blend = sRGB(sat(slot9 * slot0)) ) )
         metallic  = sat(slot1 + slot10)
         roughness = sqrt(sat(slot3^2 + slot12^2))
-        AO        = let m = slot4*slot13, n = min(slot4, slot13),
-                        t = m + 1 - n
+        AO        = let m = slot4*slot13, n = min(slot4, slot13), t = m + 1 - n
                     in  (1 - t^5)^5 * (m - n) + n
         normal    = reoriented normal mapping of layer 2 onto layer 1
-
-    Three deliberate divergences, all noted at their node:
-      * The shader rotates layer 2's normal into layer 1's tangent frame using
-        screen-space UV derivatives. Blender's node graph has no ddx/ddy, so
-        the reorientation is done with the frames assumed aligned.
-      * The shader keeps AO in its own GBuffer channel; Principled has no AO
-        input, so it is multiplied into base colour as the usual stand-in.
-      * The gamma round-trip uses a Gamma node (2.2) rather than the exact
-        piecewise sRGB curve, which would need ~20 nodes per channel.
     """
     _activate_nodes(mat)
     nt = mat.node_tree
@@ -1351,17 +1303,13 @@ def _setup_nodes_two_layer(mat, hashes: list, tex_root: str, tex_ext: str,
                                   scale=t_sep.outputs['Z'])))
 
     if n_out is not None:
-        # Back to [0,1] for the Normal Map node.  Y is NOT negated here: the
-        # node's own DIRECTX convention (or the < 5.2 curves fallback) does
-        # that, exactly as in every other builder in this file.
+        # Normal Map node's DIRECTX convention (or curves fallback) handles Y flip.
         packed = vmath('MULTIPLY_ADD', (_TL_BSDF - 120, -2000), 'Pack to [0,1]',
                        n_out, (0.5, 0.5, 0.5), (0.5, 0.5, 0.5))
         nm = _make_normal_map(nt, links, packed, (_TL_BSDF - 120, -1800),
                               legacy_curves_loc=(_TL_BSDF - 120, -2200))
         links.new(nm.outputs['Normal'], bsdf.inputs['Normal'])
     else:
-        # A single layer needs no vector maths at all: the texture feeds the
-        # Normal Map node directly.
         lone = nrm1 if nrm1 is not None else nrm2
         if lone is not None:
             nm = _make_normal_map(nt, links, lone.outputs['Color'],
@@ -1376,25 +1324,13 @@ def _setup_nodes_two_layer(mat, hashes: list, tex_root: str, tex_ext: str,
 
 def setup_material_nodes(mat, hashes: list, tex_root: str, tex_ext: str,
                           tex_index=None) -> None:
-    """Choose and run the correct node-setup function for *hashes*.
-
-    *hashes* is index-aligned with FMassiveEnvironmentMaterialInfo's texture
-    slots, so its length is the mesh type's valid-slot count. Measured over
-    43,315 mesh types across both game builds, that count is only ever:
-
-        7  -> single layer            (_setup_nodes_standard)
-        14 -> base layer + world-tiling detail layer (_setup_nodes_two_layer)
-
-    De-duplicating slots can produce counts of 9/10/11/12 and shift textures
-    onto the wrong sockets. Those layouts are fallback branches for inputs
-    outside the sampled corpus.
-    """
+    """Build material nodes based on index-aligned slot count (7=single layer, 14=two layer, others=fallback)."""
     n = len(hashes)
     if n == 14:
         _setup_nodes_two_layer(mat, hashes, tex_root, tex_ext, tex_index=tex_index)
     elif n <= 7:
         _setup_nodes_standard(mat, hashes, tex_root, tex_ext, tex_index=tex_index)
-    # --- fallbacks for unobserved slot counts ---
+    # Fallbacks for non-standard slot counts (e.g. deduplicated inputs)
     elif n >= 11:
         _setup_nodes_extended(mat, hashes, tex_root, tex_ext, tex_index=tex_index)
     elif n == 10:
@@ -1404,7 +1340,5 @@ def setup_material_nodes(mat, hashes: list, tex_root: str, tex_ext: str,
     else:
         _setup_nodes_standard(mat, hashes, tex_root, tex_ext, tex_index=tex_index)
 
-    # Done centrally rather than per-builder so every layout gets it, including
-    # the legacy fallbacks.
     nt = mat.node_tree
     _set_active_texture(nt, _base_color_texture(nt))

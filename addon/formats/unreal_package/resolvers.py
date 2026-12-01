@@ -147,6 +147,7 @@ class PackageSkeletalMeshResolver:
                     scale_factor=self.scale_factor,
                     create_socket_empties=False,
                     create_socket_bones=True,
+                    preserve_socket_axes=True,
                 )
                 if skeleton_path:
                     armature_obj[SKELETON_ASSET_PATH_PROPERTY] = skeleton_path

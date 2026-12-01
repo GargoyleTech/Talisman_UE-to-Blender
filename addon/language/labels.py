@@ -715,9 +715,6 @@ LABEL_MESH_ASSETS_INDEXED = '{count:,} {game_label} {value}Mesh assets indexed (
 # Used by: ui/mesh_importer.py
 LABEL_MESH_ASSETS_INDEXED_C74F1A85 = '{asset_count:,} {game_label} {value}Mesh assets indexed ({value_2})'
 
-# Used by: games/rebirth/importers/niagara.py
-LABEL_MESH_MATERIAL_RESOURCES_ONLY_MATERIALS_USE_THE_GENERIC_UE_PIPE = 'Mesh/material resources only. Materials use the generic UE pipeline.'
-
 # Used by: games/rebirth/importers/packages.py
 LABEL_MESH_REFERENCESKELETON_BONES = 'Mesh ReferenceSkeleton Bones'
 
@@ -761,13 +758,25 @@ LABEL_NATIVE = 'Native'
 LABEL_NEARBY_UMAP_TERRAIN_EXPERIMENTAL = 'Nearby UMAP terrain (Experimental)'
 
 # Used by: games/rebirth/importers/niagara.py
-LABEL_NIAGARA_MESHES_FROM_REBIRTH_PACKAGES = 'Niagara Meshes from Rebirth Packages'
+LABEL_NIAGARA_FROM_REBIRTH_PACKAGES = 'Niagara from Rebirth Packages'
 
 # Used by: ui/menus.py
-LABEL_NIAGARA_MESH_RESOURCES = 'Niagara (Mesh resources)'
+LABEL_NIAGARA = 'Niagara'
 
 # Used by: games/rebirth/importers/niagara.py
 LABEL_NIAGARA_SYSTEMS = 'Niagara systems'
+
+# Used by: formats/unreal_mesh/niagara.py
+LABEL_UNREAL_NIAGARA_ASSETS = 'Unreal NiagaraSystem Assets'
+
+# Used by: formats/unreal_mesh/niagara.py
+LABEL_LOAD_REFRESH_NIAGARA_LIST = 'Load / Refresh Niagara List'
+
+# Used by: formats/unreal_mesh/niagara.py
+LABEL_IMPORT_GENERIC_UNREAL_NIAGARA = 'Import Generic Unreal Niagara'
+
+# Used by: formats/unreal_mesh/niagara.py
+LABEL_NIAGARA_PACKAGE = 'Niagara Package'
 
 # Used by: formats/kdi/nodetree.py
 LABEL_NODE_LIMIT = 'Node limit'
@@ -1369,3 +1378,7 @@ LABEL_PROFILE_THE_FINALS = 'THE FINALS'
 LABEL_MAP_MODEL_TYPES = 'Model Types'
 LABEL_MAP_LIGHTS = 'Lights'
 LABEL_TEXTURES = 'Textures'
+
+LABEL_GENERIC_PBR_FALLBACK = 'Shared Generic Material Fallback'
+LABEL_GENERIC_PBR_FALLBACK_HELP = 'Used for every generic title when its profile has no matching slot.'
+LABEL_GENERIC_PBR_FALLBACK_NAMES = 'Matches parameter or texture asset names; * matches any characters.'

@@ -101,9 +101,8 @@ PREFERENCES_REBIRTH_IMPORT_COLLISION_GEOMETRY = (
 )
 # addon/ui/preferences.py (SQEX_ImportPreferences_rebirth_import_all_material_switches)
 PREFERENCES_REBIRTH_IMPORT_ALL_MATERIAL_SWITCHES = (
-    'Keep every supported switch on imported Rebirth surface, eye and hair materials. '
-    'Unused switches start disabled but remain editable, with their drivers, numeric '
-    'controls and shader paths retained for enabling features after import'
+    'Keep supported switches and shader paths on imported Rebirth surface, eye, hair and particle materials. '
+    'Unused switches start disabled and retain their controls for editing after import'
 )
 # addon/ui/preferences.py (SQEX_ImportPreferences_rebirth_replace_empty_image_textures)
 PREFERENCES_REBIRTH_REPLACE_EMPTY_IMAGE_TEXTURES = (

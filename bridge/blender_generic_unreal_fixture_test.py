@@ -152,6 +152,29 @@ assert unmatched.node_tree.nodes["Profile PBR"].inputs["Emission Strength"].defa
 assert any("'Missing*'" in warning for warning in json.loads(unmatched["ue_texture_warnings"]))
 
 
+# Shared fallback matches parameter aliases and asset names after title rules.
+fallback_images = PbrImages()
+fallback_images.pbr_mapping = {
+    "albedo": ["TitleColor"],
+    "normal": ["AbsentNormal"],
+    "_fallback": {"albedo": ["*Color"], "normal": ["*normal"],
+                  "roughness": [{"parameter": "shared_orm", "channel": "G"}],
+                  "emission": ["AbsentEmission"]},
+}
+fallback = build_material("FallbackFixture", "/Game/SharedFallback.SharedFallback", {"textures": [
+    {"path": "/Game/SharedColor.SharedColor", "labels": []},
+    {"path": "/Game/Title.Title", "labels": ["TitleColor"]},
+    {"path": "/Game/Body_Normal.Body_Normal", "labels": []},
+    {"path": "/Game/Shared_ORM.Shared_ORM", "labels": ["Packed"]},
+]}, fallback_images)
+fallback_node = fallback.node_tree.nodes["Profile PBR"]
+assert fallback_node.inputs["Base Color"].links[0].from_node.label == "TitleColor"
+assert fallback_node.inputs["Normal"].links[0].from_node.inputs["Color"].links[0].from_node["ue_texture_path"] == "/Game/Body_Normal.Body_Normal"
+assert fallback_node.inputs["Roughness"].links[0].from_socket.name == "Green"
+assert not fallback_node.inputs["Emission Color"].is_linked
+assert json.loads(fallback["ue_texture_warnings"]) == []
+
+
 def _principled_ior(material):
     return next(
         node for node in material.node_tree.nodes

@@ -23,6 +23,7 @@ using CUE4Parse.UE4.Assets.Exports.StaticMesh;
 using CUE4Parse.UE4.Assets.Exports.Texture;
 using CUE4Parse.UE4.AssetRegistry;
 using CUE4Parse.UE4.Assets.Objects;
+using CUE4Parse.UE4.Assets.Objects.Properties;
 using CUE4Parse.UE4.Assets.Readers;
 using CUE4Parse.UE4.IO.Objects;
 using CUE4Parse.UE4.Objects.Engine;
@@ -2511,7 +2512,8 @@ static Dictionary<string, object?> ExportUmapActors(
     string assetPath,
     CUE4Parse.UE4.Assets.IPackage package,
     bool generic = false,
-    string? instanceOutput = null)
+    string? instanceOutput = null,
+    bool includeNiagara = false)
 {
     using var instanceWriter = string.IsNullOrWhiteSpace(instanceOutput) ? null : new InstanceTransformExporter(instanceOutput);
     var basicSceneTypes = new HashSet<string>(StringComparer.Ordinal)
@@ -2558,6 +2560,8 @@ static Dictionary<string, object?> ExportUmapActors(
         "ExponentialHeightFogComponent",
     };
     supportedTypes.UnionWith(basicSceneTypes);
+    if (!generic && includeNiagara)
+        supportedTypes.UnionWith(["NiagaraComponent", "EndNiagaraComponent"]);
     // Rebirth stores generated collision in separate maps. Their placed
     // components reference BodySetup objects in external CollisionAssets.
     var autoGenCollision = !generic && assetPath.Replace('\\', '/').Contains(
@@ -2566,6 +2570,35 @@ static Dictionary<string, object?> ExportUmapActors(
         supportedTypes.UnionWith(["CollisionAssetComponent", "BodySetup"]);
     var actors = new List<object?>();
     var exportItems = package.GetExports().Select((export, index) => (export, index)).ToArray();
+    NiagaraMapPlacementReader? niagaraPlacements = null;
+    string? niagaraPlacementError = null;
+    var cookedNiagaraComponents = new Dictionary<UObject,
+        (List<FPropertyTag> Tags, string? OverrideStore, string? Error)>();
+    if (!generic && includeNiagara && package is IoPackage io &&
+        exportItems.Any(item => item.export.ExportType is "NiagaraComponent" or "EndNiagaraComponent"))
+    {
+        try { niagaraPlacements = new NiagaraMapPlacementReader(io, assetPath, ReadSourceBytes(provider, assetPath)); }
+        catch (Exception exc)
+        {
+            niagaraPlacementError = exc.Message;
+            Console.Error.WriteLine($"Niagara placements unavailable ({assetPath}): {exc.Message}");
+        }
+    }
+    if (niagaraPlacements is not null)
+    {
+        foreach (var (export, index) in exportItems.Where(item =>
+                     item.export.ExportType is "NiagaraComponent" or "EndNiagaraComponent"))
+        {
+            try
+            {
+                var present = export.Properties.Select(tag => tag.Name.Text).Distinct()
+                    .ToDictionary(name => name, _ => (object?)null);
+                var tags = niagaraPlacements.Recover(index, export.ExportType, present, out var overrides);
+                cookedNiagaraComponents[export] = (tags, overrides, null);
+            }
+            catch (Exception exc) { cookedNiagaraComponents[export] = ([], null, exc.Message); }
+        }
+    }
     var genericParents = new HashSet<UObject>();
     // Title components need their attachment chain, even when a
     // parent is an unregistered game-specific SceneComponent subclass.
@@ -2581,7 +2614,11 @@ static Dictionary<string, object?> ExportUmapActors(
             {
                 try
                 {
-                    var parent = ResolveInheritedComponentProperty(current, "AttachParent")?.Load();
+                    var parentReference = ResolveInheritedComponentProperty(current, "AttachParent");
+                    if (parentReference is null && cookedNiagaraComponents.TryGetValue(current, out var recovered))
+                        parentReference = recovered.Tags.FirstOrDefault(tag => tag.Name.Text == "AttachParent")?
+                            .Tag?.GetValue(typeof(FPackageIndex)) as FPackageIndex;
+                    var parent = parentReference?.Load();
                     // AttachParent is a SceneComponent reference in UE, but a
                     // game's unregistered subclasses deserialize as UObject.
                     // Keep their transform nodes and follow the same local
@@ -2619,6 +2656,7 @@ static Dictionary<string, object?> ExportUmapActors(
                 "InstancedStaticMeshComponent" or "HierarchicalInstancedStaticMeshComponent"
                     => "FoliageInstancedStaticMeshComponent",
                 "EndTextRenderComponent" => "TextRenderComponent",
+                "EndNiagaraComponent" => "NiagaraComponent",
                 "SBSceneCaptureComponent2D" or "RSSceneCaptureComponent2D" => "SceneCaptureComponent2D",
                 "SQEX_SplineComponent" or "EndSplineBrushComponent" => "SplineComponent",
                 _ => export.ExportType,
@@ -2707,6 +2745,8 @@ static Dictionary<string, object?> ExportUmapActors(
                 "CollisionAsset", "BodySetup",
                 "RestCollection", "RestTransforms", "Prefab", "PrefabInstancesMap", "PrefabAssetInterface",
             };
+            if (exportType == "NiagaraComponent")
+                inheritedNames.Add("Asset");
             var visitedTemplates = new HashSet<UObject> { export };
             var template = export.Template?.Load();
             while (template is not null && visitedTemplates.Add(template))
@@ -2943,6 +2983,20 @@ static Dictionary<string, object?> ExportUmapActors(
                 ["ObjectPath"] = brushOwner.GetPathName(),
                 ["Brush"] = ConvertValue(brushOwner.GetOrDefault<FPackageIndex?>("Brush", null)),
             };
+        if (cookedNiagaraComponents.TryGetValue(export, out var cookedNiagara))
+        {
+            if (cookedNiagara.OverrideStore is not null)
+                actor["NiagaraOverrideStore"] = cookedNiagara.OverrideStore;
+            foreach (var tag in cookedNiagara.Tags)
+            {
+                if (ConvertValue(tag) is Dictionary<string, object?> converted)
+                    properties[tag.Name.Text] = NormalizeStructuredValue(converted.GetValueOrDefault("value"));
+            }
+            if (cookedNiagara.Error is not null)
+                actor["NiagaraPlacementError"] = cookedNiagara.Error;
+        }
+        else if (exportType == "NiagaraComponent" && niagaraPlacementError is not null)
+            actor["NiagaraPlacementError"] = niagaraPlacementError;
         if (export.ExportType == "PrefabComponent")
         {
             actor["AttachmentParentOnly"] = true;
@@ -3003,12 +3057,15 @@ static Dictionary<string, object?> ExportUmapActors(
     instanceWriter?.Complete();
     actors.AddRange(SceneAssemblyExporter.Containers(exportItems.Select(item => item.export),
         value => NormalizeStructuredValue(ConvertValue(value))));
-    return new Dictionary<string, object?>
+    var result = new Dictionary<string, object?>
     {
         ["sourceType"] = "UMAP package actor export",
         ["actorCount"] = actors.Count,
         ["actors"] = actors,
     };
+    if (niagaraPlacements is not null)
+        result["niagaraNames"] = niagaraPlacements.Names;
+    return result;
 }
 
 static Dictionary<string, object?> ExportStreamingProbe(CUE4Parse.UE4.Assets.IPackage package)
@@ -3427,7 +3484,10 @@ static Dictionary<string, object?> ExportCutscenePackage(
     };
 }
 
-static Dictionary<string, object?> ExportGenericSequencePackage(CUE4Parse.UE4.Assets.IPackage package)
+static Dictionary<string, object?> ExportGenericSequencePackage(
+    CUE4Parse.UE4.Assets.IPackage package,
+    DefaultFileProvider? provider = null,
+    string? assetPath = null)
 {
     // Diagnostic, authored-data export. No title-specific byte scans or event
     // interpretation. Keep all export identities, including spawnable templates.
@@ -3435,6 +3495,13 @@ static Dictionary<string, object?> ExportGenericSequencePackage(CUE4Parse.UE4.As
         .Select(index => GetCutsceneExportMetadata(package, index)).ToArray();
     var warnings = new List<string>();
     var exports = new List<object>();
+    NiagaraMapPlacementReader? niagaraReader = null;
+    if (package is CUE4Parse.UE4.Assets.IoPackage ioPkg && provider is not null && !string.IsNullOrWhiteSpace(assetPath) &&
+        metadata.Any(item => item.ExportType is "NiagaraComponent" or "EndNiagaraComponent"))
+    {
+        try { niagaraReader = new NiagaraMapPlacementReader(ioPkg, assetPath, ReadSourceBytes(provider, assetPath)); }
+        catch (Exception ex) { warnings.Add($"NiagaraComponent reader: {ex.Message}"); }
+    }
     var previous = PropertyConversionContext.PackageIndexConverter;
     PropertyConversionContext.PackageIndexConverter = reference =>
     {
@@ -3456,7 +3523,15 @@ static Dictionary<string, object?> ExportGenericSequencePackage(CUE4Parse.UE4.As
             UObject? source = null;
             try
             {
-                if (!item.ExportType.Contains("Compiled", StringComparison.Ordinal))
+                if (niagaraReader is not null && item.ExportType is "NiagaraComponent" or "EndNiagaraComponent")
+                {
+                    foreach (var property in niagaraReader.RecoverSafeSequenceProperties(index, item.ExportType))
+                    {
+                        if (ConvertValue(property) is Dictionary<string, object?> converted && converted.GetValueOrDefault("name") is string name)
+                            properties[name] = NormalizeStructuredValue(converted.GetValueOrDefault("value"));
+                    }
+                }
+                else if (!item.ExportType.Contains("Compiled", StringComparison.Ordinal))
                 {
                     source = package.GetExport(index);
                     foreach (var property in source.Properties)
@@ -3468,13 +3543,137 @@ static Dictionary<string, object?> ExportGenericSequencePackage(CUE4Parse.UE4.As
                 }
             }
             catch (Exception ex) { warnings.Add($"{item.Name}: {ex.Message}"); }
+            string? objectPath = source?.GetPathName();
+            string? outerPath = source?.Outer?.GetPathName();
+            string? classPath = source?.Class?.GetPathName();
+            if (source is null && package is CUE4Parse.UE4.Assets.IoPackage ioFallback)
+            {
+                var entry = ioFallback.ExportMap[index];
+                outerPath = ioFallback.ResolveObjectIndex(entry.OuterIndex)?.GetPathName();
+                classPath = ioFallback.ResolveObjectIndex(entry.ClassIndex)?.GetPathName();
+            }
             exports.Add(new { Type = item.ExportType, Name = item.Name, Package = package.Name,
-                ObjectPath = source?.GetPathName(), OuterPath = source?.Outer?.GetPathName(),
-                ClassPath = source?.Class?.GetPathName(), Properties = properties });
+                ObjectPath = objectPath, OuterPath = outerPath,
+                ClassPath = classPath, Properties = properties });
         }
     }
     finally { PropertyConversionContext.PackageIndexConverter = previous; }
     return new Dictionary<string, object?> { ["sourceType"] = "Generic LevelSequence", ["exports"] = exports, ["warnings"] = warnings };
+}
+
+static Dictionary<string, object?> ExportCutsceneEffectsPackage(
+    CUE4Parse.UE4.Assets.IPackage package,
+    DefaultFileProvider provider,
+    string assetPath)
+{
+    // Allowlisted Rebirth cutscene effects sequence export. Preserves all export indices so
+    // numeric ObjectPath references match, avoids deserializing MovieSceneNiagara*ParameterTrack
+    // VarData blobs and CompiledData, and reads IoStore NiagaraComponent properties without
+    // triggering CUE4Parse's OverrideParameters LOH allocation blowup.
+    var propertyNamesByType = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal)
+    {
+        ["EndCinemaSequence"] = new(StringComparer.Ordinal) { "BindingReferences" },
+        ["LevelSequence"] = new(StringComparer.Ordinal) { "BindingReferences" },
+        ["MovieScene"] = new(StringComparer.Ordinal)
+        {
+            "Spawnables", "Possessables", "ObjectBindings", "MasterTracks",
+            "PlaybackRange", "TickResolution", "DisplayRate",
+        },
+        ["EndSequencerNiagaraActor"] = new(StringComparer.Ordinal) { "ResourcePath", "NiagaraComponent", "RootComponent" },
+        ["EndNiagaraActor"] = new(StringComparer.Ordinal) { "ResourcePath", "NiagaraComponent", "RootComponent" },
+        ["NiagaraActor"] = new(StringComparer.Ordinal) { "ResourcePath", "NiagaraComponent", "RootComponent" },
+        ["NiagaraComponent"] = new(StringComparer.Ordinal) { "Asset", "bAutoActivate" },
+        ["EndNiagaraComponent"] = new(StringComparer.Ordinal) { "Asset", "bAutoActivate" },
+        ["MovieScene3DTransformTrack"] = new(StringComparer.Ordinal) { "Sections" },
+        ["MovieScene3DTransformSection"] = new(StringComparer.Ordinal)
+        {
+            "bIsActive", "SectionRange", "TransformMask",
+            "Translation", "Translation[1]", "Translation[2]",
+            "Rotation", "Rotation[1]", "Rotation[2]",
+            "Scale", "Scale[1]", "Scale[2]",
+        },
+        ["MovieSceneSpawnTrack"] = new(StringComparer.Ordinal) { "Sections" },
+        ["MovieSceneSpawnSection"] = new(StringComparer.Ordinal) { "bIsActive", "SectionRange", "BoolCurve" },
+        ["MovieSceneParticleTrack"] = new(StringComparer.Ordinal) { "ParticleSections", "Sections" },
+        ["MovieSceneParticleSection"] = new(StringComparer.Ordinal) { "bIsActive", "SectionRange", "ParticleKeys" },
+        ["EndCinemaAttachTrack"] = new(StringComparer.Ordinal) { "ConstraintSections" },
+        ["EndCinemaAttachSection"] = new(StringComparer.Ordinal) { "bIsActive", "SectionRange", "AttachActorName", "AttachSocketName" },
+    };
+
+    var metadata = Enumerable.Range(0, package.ExportMapLength)
+        .Select(index => GetCutsceneExportMetadata(package, index)).ToArray();
+    var warnings = new List<string>();
+    var exports = new List<object?>(metadata.Length);
+    NiagaraMapPlacementReader? niagaraReader = null;
+    if (package is CUE4Parse.UE4.Assets.IoPackage ioPkg &&
+        metadata.Any(item => item.ExportType is "NiagaraComponent" or "EndNiagaraComponent"))
+    {
+        try { niagaraReader = new NiagaraMapPlacementReader(ioPkg, assetPath, ReadSourceBytes(provider, assetPath)); }
+        catch (Exception ex) { warnings.Add($"NiagaraComponent reader: {ex.Message}"); }
+    }
+    var previous = PropertyConversionContext.PackageIndexConverter;
+    PropertyConversionContext.PackageIndexConverter = reference =>
+    {
+        if (reference.IsNull) return null;
+        var idx = reference.IsExport ? reference.Index - 1 : -1;
+        var local = idx >= 0 && idx < metadata.Length;
+        return new Dictionary<string, object?>
+        {
+            ["ObjectName"] = local ? $"{metadata[idx].ExportType}'{metadata[idx].Name}'" : reference.Name,
+            ["ObjectPath"] = local ? $"{package.Name}.{idx}" : reference.ResolvedObject?.GetPathName() ?? reference.Name,
+        };
+    };
+    try
+    {
+        for (var index = 0; index < metadata.Length; index++)
+        {
+            var item = metadata[index];
+            var properties = new Dictionary<string, object?>();
+            if (propertyNamesByType.TryGetValue(item.ExportType, out var allowedProperties))
+            {
+                try
+                {
+                    if (niagaraReader is not null && item.ExportType is "NiagaraComponent" or "EndNiagaraComponent")
+                    {
+                        foreach (var property in niagaraReader.RecoverSafeSequenceProperties(index, item.ExportType))
+                        {
+                            if (!allowedProperties.Contains(property.Name.Text)) continue;
+                            if (ConvertValue(property) is Dictionary<string, object?> converted &&
+                                converted.GetValueOrDefault("name") is string name)
+                                properties[name] = NormalizeStructuredValue(converted.GetValueOrDefault("value"));
+                        }
+                    }
+                    else
+                    {
+                        var source = package.GetExport(index);
+                        foreach (var property in source.Properties)
+                        {
+                            if (!allowedProperties.Contains(property.Name.Text)) continue;
+                            if (ConvertValue(property) is Dictionary<string, object?> converted &&
+                                converted.GetValueOrDefault("name") is string name)
+                                properties[name] = NormalizeStructuredValue(converted.GetValueOrDefault("value"));
+                        }
+                    }
+                }
+                catch (Exception ex) { warnings.Add($"{item.Name}: {ex.Message}"); }
+            }
+            exports.Add(new Dictionary<string, object?>
+            {
+                ["Type"] = item.ExportType,
+                ["Name"] = item.Name,
+                ["Package"] = package.Name,
+                ["Properties"] = properties,
+            });
+        }
+    }
+    finally { PropertyConversionContext.PackageIndexConverter = previous; }
+    return new Dictionary<string, object?>
+    {
+        ["sourceType"] = "Cutscene Effects Sequence",
+        ["exportCount"] = exports.Count,
+        ["exports"] = exports,
+        ["warnings"] = warnings,
+    };
 }
 
 static object ExportGenericActorTemplate(IPackage package, string objectPath)
@@ -4018,16 +4217,23 @@ static CUE4Parse.UE4.Assets.IPackage LoadPackageWithoutEditorFiltering(
 static (RebirthSkeletalMeshUsageReader Reader, string MeshName, long ExportOffset, long ExportSize) ReadRebirthMeshUsage(
     DefaultFileProvider provider,
     string assetPath,
-    CUE4Parse.UE4.Assets.IoPackage package)
+    CUE4Parse.UE4.Assets.IoPackage package,
+    bool includeRenderPayload = true)
 {
-    var parsedMesh = ((CUE4Parse.UE4.Assets.IPackage)package)
-        .GetExports().OfType<USkeletalMesh>().FirstOrDefault()
-        ?? throw new InvalidOperationException("Package has no SkeletalMesh export.");
-    var meshName = parsedMesh.Name;
-    var meshIndex = Array.FindIndex(package.ExportMap,
-        entry => package.CreateFNameFromMappedName(entry.ObjectName).Text == meshName);
+    var meshIndex = -1;
+    var meshName = string.Empty;
+    for (var i = 0; i < package.ExportMap.Length; i++)
+    {
+        var cls = package.ResolveObjectIndex(package.ExportMap[i].ClassIndex)?.Name.ToString();
+        if (string.Equals(cls, "SkeletalMesh", StringComparison.Ordinal))
+        {
+            meshIndex = i;
+            meshName = package.CreateFNameFromMappedName(package.ExportMap[i].ObjectName).ToString();
+            break;
+        }
+    }
     if (meshIndex < 0)
-        throw new InvalidOperationException($"Could not locate SkeletalMesh export '{meshName}'.");
+        throw new InvalidOperationException("Package has no SkeletalMesh export.");
 
     var rawPackage = ReadSourceBytes(provider, assetPath);
     var archive = new FAssetArchive(
@@ -4069,13 +4275,13 @@ static (RebirthSkeletalMeshUsageReader Reader, string MeshName, long ExportOffse
     var export = package.ExportMap[meshIndex];
     archive.AbsoluteOffset = (int)export.CookedSerialOffset - foundPosition;
     archive.Position = foundPosition;
-    var reader = new RebirthSkeletalMeshUsageReader();
+    var reader = new RebirthSkeletalMeshUsageReader(includeRenderPayload);
     reader.Name = meshName;
-    reader.Class = parsedMesh.Class;
-    reader.Outer = parsedMesh.Outer;
-    reader.Super = parsedMesh.Super;
-    reader.Template = parsedMesh.Template;
-    reader.Flags = parsedMesh.Flags;
+    reader.Class = package.ResolveObjectIndex(export.ClassIndex);
+    reader.Outer = package.ResolveObjectIndex(export.OuterIndex);
+    reader.Super = package.ResolveObjectIndex(export.SuperIndex);
+    reader.Template = package.ResolveObjectIndex(export.TemplateIndex);
+    reader.Flags = export.ObjectFlags;
     reader.Deserialize(archive, archive.Position + (long)export.CookedSerialSize);
 
     return (reader, meshName, foundPosition, (long)export.CookedSerialSize);
@@ -4180,7 +4386,7 @@ static Dictionary<string, object?> ExportRebirthMeshBoneUsage(
     string assetPath,
     CUE4Parse.UE4.Assets.IoPackage package)
 {
-    var usage = ReadRebirthMeshUsage(provider, assetPath, package);
+    var usage = ReadRebirthMeshUsage(provider, assetPath, package, includeRenderPayload: false);
     var reader = usage.Reader;
     var lod = reader.Lods.FirstOrDefault();
     var weightedIndices = lod?.Sections
@@ -4601,7 +4807,9 @@ static Dictionary<string, object?> ExportAnimationPayloadInfo(CUE4Parse.UE4.Asse
     };
 }
 
-static Dictionary<string, object?> ExportAnimationPackage(CUE4Parse.UE4.Assets.IPackage package)
+static Dictionary<string, object?> ExportAnimationPackage(
+    CUE4Parse.UE4.Assets.IPackage package,
+    string? animationOutput = null)
 {
     var source = package.GetExports().OfType<URebirthAnimSequence>().FirstOrDefault()
         ?? throw new InvalidOperationException("Package does not contain a UAnimSequence export.");
@@ -4653,6 +4861,104 @@ static Dictionary<string, object?> ExportAnimationPackage(CUE4Parse.UE4.Assets.I
     var bonePose = skeleton.ReferenceSkeleton.FinalRefBonePose;
     var numSamples = decompressor.NumSamples;
     var numTracks = decompressor.NumBones;
+    var sampleRate = decompressor.SampleRate > 0.0f ? decompressor.SampleRate : 30.0f;
+    var duration = source.SequenceLength > 0.0f
+        ? source.SequenceLength
+        : Math.Max(0, numSamples - 1) / sampleRate;
+
+    var poseRotations = new System.Numerics.Quaternion[numTracks];
+    var poseTranslations = new System.Numerics.Vector3[numTracks];
+    var poseScales = new System.Numerics.Vector3[numTracks];
+
+    if (!string.IsNullOrWhiteSpace(animationOutput) && numSamples > 0)
+    {
+        var validTracks = new List<(int Track, int BoneIndex, string BoneName)>(numTracks);
+        for (var track = 0; track < numTracks; track++)
+        {
+            var boneIndex = trackMap[track];
+            if (boneIndex < 0 || boneIndex >= boneInfo.Length)
+                continue;
+            validTracks.Add((track, boneIndex, boneInfo[boneIndex].Name.ToString()));
+        }
+        var validCount = validTracks.Count;
+        var transBuf = new float[checked(validCount * numSamples * 3)];
+        var rotBuf = new float[checked(validCount * numSamples * 4)];
+        var scaleBuf = new float[checked(validCount * numSamples * 3)];
+        var bindTransBuf = new float[checked(validCount * 3)];
+        var bindRotBuf = new float[checked(validCount * 4)];
+        var bindScaleBuf = new float[checked(validCount * 3)];
+        var boneNames = new string[validCount];
+        for (var v = 0; v < validCount; v++)
+        {
+            var (_, boneIndex, boneName) = validTracks[v];
+            boneNames[v] = boneName;
+            var bt = boneIndex < bonePose.Length ? ExportVector(bonePose[boneIndex].Translation) : new float[] { 0, 0, 0 };
+            var br = boneIndex < bonePose.Length ? ExportQuaternion(bonePose[boneIndex].Rotation) : new float[] { 0, 0, 0, 1 };
+            var bs = boneIndex < bonePose.Length ? ExportVector(bonePose[boneIndex].Scale3D) : new float[] { 1, 1, 1 };
+            bindTransBuf[v * 3] = bt[0]; bindTransBuf[v * 3 + 1] = bt[1]; bindTransBuf[v * 3 + 2] = bt[2];
+            bindRotBuf[v * 4] = br[0]; bindRotBuf[v * 4 + 1] = br[1]; bindRotBuf[v * 4 + 2] = br[2]; bindRotBuf[v * 4 + 3] = br[3];
+            bindScaleBuf[v * 3] = bs[0]; bindScaleBuf[v * 3 + 1] = bs[1]; bindScaleBuf[v * 3 + 2] = bs[2];
+        }
+        for (var sample = 0; sample < numSamples; sample++)
+        {
+            decompressor.DecompressPose(sample, poseRotations, poseTranslations, poseScales);
+            for (var v = 0; v < validCount; v++)
+            {
+                var track = validTracks[v].Track;
+                var tOff = (v * numSamples + sample) * 3;
+                var rOff = (v * numSamples + sample) * 4;
+                var t = poseTranslations[track];
+                var r = poseRotations[track];
+                var s = poseScales[track];
+                transBuf[tOff] = t.X; transBuf[tOff + 1] = t.Y; transBuf[tOff + 2] = t.Z;
+                rotBuf[rOff] = r.X; rotBuf[rOff + 1] = r.Y; rotBuf[rOff + 2] = r.Z; rotBuf[rOff + 3] = r.W;
+                scaleBuf[tOff] = s.X; scaleBuf[tOff + 1] = s.Y; scaleBuf[tOff + 2] = s.Z;
+            }
+        }
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(animationOutput));
+        Directory.CreateDirectory(root);
+        var token = "animation-" + Guid.NewGuid().ToString("N");
+        var pending = Path.Combine(root, token + ".partial");
+        var finalFile = Path.Combine(root, token + ".bin");
+        try
+        {
+            using (var stream = new FileStream(
+                pending, FileMode.CreateNew, FileAccess.Write,
+                FileShare.None, 262144, FileOptions.SequentialScan))
+            {
+                stream.Write(System.Runtime.InteropServices.MemoryMarshal.AsBytes(bindTransBuf.AsSpan()));
+                stream.Write(System.Runtime.InteropServices.MemoryMarshal.AsBytes(bindRotBuf.AsSpan()));
+                stream.Write(System.Runtime.InteropServices.MemoryMarshal.AsBytes(bindScaleBuf.AsSpan()));
+                stream.Write(System.Runtime.InteropServices.MemoryMarshal.AsBytes(transBuf.AsSpan()));
+                stream.Write(System.Runtime.InteropServices.MemoryMarshal.AsBytes(rotBuf.AsSpan()));
+                stream.Write(System.Runtime.InteropServices.MemoryMarshal.AsBytes(scaleBuf.AsSpan()));
+            }
+            File.Move(pending, finalFile);
+            return new Dictionary<string, object?>
+            {
+                ["name"] = source.Name,
+                ["skeletonPath"] = ObjectPathToVirtualAssetPath(GetAnimationSkeletonPath(source)),
+                ["numFrames"] = numSamples,
+                ["duration"] = duration,
+                ["framesPerSecond"] = sampleRate,
+                ["binaryAnimation"] = new Dictionary<string, object?>
+                {
+                    ["version"] = 2,
+                    ["file"] = finalFile,
+                    ["dtype"] = "<f4",
+                    ["trackCount"] = validCount,
+                    ["numSamples"] = numSamples,
+                    ["boneNames"] = boneNames,
+                },
+            };
+        }
+        catch
+        {
+            if (File.Exists(pending) && Path.GetDirectoryName(pending) == root)
+                File.Delete(pending);
+            throw;
+        }
+    }
 
     // Decompress pose by pose, then transpose: ACL stores whole poses, the add-on wants
     // whole tracks.
@@ -4666,9 +4972,6 @@ static Dictionary<string, object?> ExportAnimationPackage(CUE4Parse.UE4.Assets.I
         scales[track] = new float[numSamples][];
     }
 
-    var poseRotations = new System.Numerics.Quaternion[numTracks];
-    var poseTranslations = new System.Numerics.Vector3[numTracks];
-    var poseScales = new System.Numerics.Vector3[numTracks];
     for (var sample = 0; sample < numSamples; sample++)
     {
         decompressor.DecompressPose(sample, poseRotations, poseTranslations, poseScales);
@@ -4704,10 +5007,6 @@ static Dictionary<string, object?> ExportAnimationPackage(CUE4Parse.UE4.Assets.I
         });
     }
 
-    var sampleRate = decompressor.SampleRate > 0.0f ? decompressor.SampleRate : 30.0f;
-    var duration = source.SequenceLength > 0.0f
-        ? source.SequenceLength
-        : Math.Max(0, numSamples - 1) / sampleRate;
     return new Dictionary<string, object?>
     {
         ["name"] = source.Name,
@@ -5025,20 +5324,42 @@ static List<object?> FindSkeletonUsers(
         try
         {
             var package = provider.LoadPackage(path);
-            var mesh = package.GetExports().OfType<USkeletalMesh>().FirstOrDefault();
-            if (mesh is null)
+            string? meshName = null;
+            if (package is CUE4Parse.UE4.Assets.IoPackage ioPackage)
+            {
+                // Header-only export-type check avoids deserializing every asset and vertex buffer.
+                for (var i = 0; i < ioPackage.ExportMap.Length; i++)
+                {
+                    var cls = ioPackage.ResolveObjectIndex(ioPackage.ExportMap[i].ClassIndex)?.Name.ToString();
+                    if (string.Equals(cls, "SkeletalMesh", StringComparison.Ordinal))
+                    {
+                        meshName = ioPackage.CreateFNameFromMappedName(ioPackage.ExportMap[i].ObjectName).ToString();
+                        break;
+                    }
+                }
+            }
+            else
+            {
+                meshName = package.GetExports().OfType<USkeletalMesh>().FirstOrDefault()?.Name;
+            }
+            if (meshName is null)
                 continue;
-            var imports = Enumerable.Range(0, package.ImportMapLength)
-                .Select(index => package.ResolvePackageIndex(new FPackageIndex(package, -index - 1)))
-                .Select(resolved => resolved?.GetPathName())
-                .Where(importPath => !string.IsNullOrWhiteSpace(importPath));
-            if (!imports.Any(importPath => string.Equals(
-                    importPath, targetObjectPath, StringComparison.OrdinalIgnoreCase)))
+            var importsTarget = false;
+            for (var index = 0; index < package.ImportMapLength; index++)
+            {
+                var importPath = package.ResolvePackageIndex(new FPackageIndex(package, -index - 1))?.GetPathName();
+                if (string.Equals(importPath, targetObjectPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    importsTarget = true;
+                    break;
+                }
+            }
+            if (!importsTarget)
                 continue;
             results.Add(new Dictionary<string, object?>
             {
                 ["assetPath"] = path,
-                ["meshName"] = mesh.Name,
+                ["meshName"] = meshName,
                 ["variantFolder"] = path[..path.IndexOf("/Model/", StringComparison.OrdinalIgnoreCase)],
             });
         }
@@ -5053,9 +5374,10 @@ static List<object?> FindSkeletonUsers(
 static Dictionary<string, object?> ExportSkeletonBoneUsage(
     DefaultFileProvider provider,
     string skeletonAssetPath,
-    string searchPath)
+    string searchPath,
+    List<object?>? precomputedUsers = null)
 {
-    var users = FindSkeletonUsers(provider, skeletonAssetPath, searchPath);
+    var users = precomputedUsers ?? FindSkeletonUsers(provider, skeletonAssetPath, searchPath);
     var meshes = new List<Dictionary<string, object?>>();
     var failures = new List<object?>();
     foreach (var user in users.OfType<Dictionary<string, object?>>())
@@ -5253,6 +5575,8 @@ try
     {
         string? requestLine;
         var landscapeExporter = new LandscapeExporter();
+        var skeletonUsersCache = new Dictionary<(string SkeletonPath, string SearchPath), List<object?>>();
+        var skeletonBoneUsageCache = new Dictionary<(string SkeletonPath, string SearchPath), Dictionary<string, object?>>();
         while ((requestLine = Console.ReadLine()) is not null)
         {
             if (string.IsNullOrWhiteSpace(requestLine))
@@ -5276,6 +5600,16 @@ try
                         ? niagaraFilter.GetString() ?? "" : "";
                     Console.WriteLine(JsonSerializer.Serialize(new { ok = true,
                         index = NiagaraAssetIndex.Read(provider, filter) }));
+                    Console.Out.Flush();
+                    continue;
+                }
+                var normalizedAction = action.ToLowerInvariant();
+                if (normalizedAction is "niagara_capture" or "niagara_dump" or "niagara_shader_archives" or "niagara_shader_archive")
+                {
+                    if (gameProfile.Version != EGame.GAME_FinalFantasy7Rebirth && !isGeneric)
+                        throw new NotSupportedException("Cooked Niagara simulation sources require Rebirth or a Generic Unreal profile.");
+                    Console.WriteLine(JsonSerializer.Serialize(
+                        NiagaraCookedSource.HandleRequest(provider, normalizedAction, requestRoot, isGeneric)));
                     Console.Out.Flush();
                     continue;
                 }
@@ -5307,6 +5641,8 @@ try
                 if (string.Equals(action, "release_batch_memory", StringComparison.OrdinalIgnoreCase))
                 {
                     landscapeExporter.Clear();
+                    skeletonUsersCache.Clear();
+                    skeletonBoneUsageCache.Clear();
                     var restartThresholdBytes = requestRoot.TryGetProperty("restartThresholdBytes", out var thresholdElement)
                         ? thresholdElement.GetInt64()
                         : 0L;
@@ -5359,6 +5695,60 @@ try
                         action,
                         umaps,
                     }));
+                    Console.Out.Flush();
+                    continue;
+                }
+                if (string.Equals(action, "find_files", StringComparison.OrdinalIgnoreCase))
+                {
+                    var prefix = requestRoot.TryGetProperty("prefix", out var prefixEl) ? prefixEl.GetString() : null;
+                    var contains = requestRoot.TryGetProperty("contains", out var containsEl) ? containsEl.GetString() : null;
+                    var suffix = requestRoot.TryGetProperty("suffix", out var suffixEl) ? suffixEl.GetString() : null;
+                    var suffixes = new List<string>();
+                    if (!string.IsNullOrEmpty(suffix))
+                        suffixes.Add(suffix);
+                    if (requestRoot.TryGetProperty("suffixes", out var suffixesEl) && suffixesEl.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var item in suffixesEl.EnumerateArray())
+                        {
+                            var s = item.GetString();
+                            if (!string.IsNullOrEmpty(s))
+                                suffixes.Add(s);
+                        }
+                    }
+                    var checkExportTypes = requestRoot.TryGetProperty("checkExportTypes", out var checkEl) &&
+                        checkEl.ValueKind == JsonValueKind.True;
+                    IEnumerable<string> matched = provider.Files.Keys;
+                    if (!string.IsNullOrEmpty(prefix))
+                        matched = matched.Where(p => p.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+                    if (!string.IsNullOrEmpty(contains))
+                        matched = matched.Where(p => p.Contains(contains, StringComparison.OrdinalIgnoreCase));
+                    if (suffixes.Count > 0)
+                        matched = matched.Where(p => suffixes.Any(s => p.EndsWith(s, StringComparison.OrdinalIgnoreCase)));
+                    var matchedFiles = matched.OrderBy(p => p, StringComparer.OrdinalIgnoreCase).ToList();
+                    if (checkExportTypes)
+                    {
+                        var typed = new List<Dictionary<string, object?>>(matchedFiles.Count);
+                        foreach (var path in matchedFiles)
+                        {
+                            var types = new List<string>();
+                            try
+                            {
+                                var pkg = provider.LoadPackage(path);
+                                types = Enumerable.Range(0, pkg.ExportMapLength)
+                                    .Select(i => GetCutsceneExportMetadata(pkg, i).ExportType)
+                                    .Where(t => !string.IsNullOrWhiteSpace(t))
+                                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                                    .ToList();
+                            }
+                            catch { }
+                            typed.Add(new Dictionary<string, object?> { ["path"] = path, ["exportTypes"] = types });
+                        }
+                        Console.WriteLine(JsonSerializer.Serialize(new { ok = true, action, files = matchedFiles, typedFiles = typed }));
+                    }
+                    else
+                    {
+                        Console.WriteLine(JsonSerializer.Serialize(new { ok = true, action, files = matchedFiles }));
+                    }
                     Console.Out.Flush();
                     continue;
                 }
@@ -5513,7 +5903,9 @@ try
                         assetPath = requestAsset,
                         importNames = ExportImportNames(requestPackage),
                         umapActors = ExportUmapActors(provider, requestAsset, requestPackage, isGeneric,
-                            requestRoot.TryGetProperty("instanceOutput", out var instanceOutput) ? instanceOutput.GetString() : null)
+                            requestRoot.TryGetProperty("instanceOutput", out var instanceOutput) ? instanceOutput.GetString() : null,
+                            gameProfile.Version == EGame.GAME_FinalFantasy7Rebirth &&
+                            requestRoot.TryGetProperty("includeNiagara", out var includeNiagara) && includeNiagara.ValueKind == JsonValueKind.True)
                     }));
                 }
                 else if (string.Equals(action, "generic_actor_template", StringComparison.OrdinalIgnoreCase))
@@ -5523,7 +5915,17 @@ try
                 }
                 else if (string.Equals(action, "generic_sequence", StringComparison.OrdinalIgnoreCase))
                 {
-                    Console.WriteLine(JsonSerializer.Serialize(new { ok = true, sequence = ExportGenericSequencePackage(provider.LoadPackage(requestAsset)) }));
+                    Console.WriteLine(JsonSerializer.Serialize(new { ok = true, sequence = ExportGenericSequencePackage(provider.LoadPackage(requestAsset), provider, requestAsset) }));
+                }
+                else if (string.Equals(action, "cutscene_effects", StringComparison.OrdinalIgnoreCase))
+                {
+                    Console.WriteLine(JsonSerializer.Serialize(new
+                    {
+                        ok = true,
+                        action,
+                        assetPath = requestAsset,
+                        sequence = ExportCutsceneEffectsPackage(provider.LoadPackage(requestAsset), provider, requestAsset)
+                    }));
                 }
                 else if (string.Equals(action, "cutscene", StringComparison.OrdinalIgnoreCase))
                 {
@@ -5586,6 +5988,9 @@ try
                 else if (string.Equals(action, "animation", StringComparison.OrdinalIgnoreCase))
                 {
                     var requestPackage = provider.LoadPackage(requestAsset);
+                    var animationOutput = requestRoot.TryGetProperty("animationOutput", out var animOutEl)
+                        ? animOutEl.GetString()
+                        : null;
                     Console.WriteLine(JsonSerializer.Serialize(new
                     {
                         ok = true,
@@ -5594,7 +5999,7 @@ try
                         animation = isGeneric && requestPackage.GetExports().OfType<UAnimCompositeBase>().Any()
                             ? GenericAnimationAssemblyExporter.Export(provider, requestPackage)
                             : string.Equals(gameProfile.Name, "Final Fantasy VII Rebirth", StringComparison.Ordinal)
-                            ? ExportAnimationPackage(requestPackage)
+                            ? ExportAnimationPackage(requestPackage, animationOutput)
                             : string.Equals(gameProfile.Name, "Final Fantasy VII Remake Intergrade", StringComparison.Ordinal)
                                 ? ExportRemakeAnimationPackage(requestPackage)
                                 : isGeneric || string.Equals(gameProfile.Name, "Crisis Core -Final Fantasy VII- Reunion", StringComparison.Ordinal)
@@ -5830,12 +6235,18 @@ try
                     var searchPath = requestRoot.TryGetProperty("searchPath", out var searchPathElement)
                         ? searchPathElement.GetString() ?? string.Empty
                         : string.Empty;
+                    var cacheKey = (requestAsset.ToLowerInvariant(), searchPath.ToLowerInvariant());
+                    if (!skeletonUsersCache.TryGetValue(cacheKey, out var cachedUsers))
+                    {
+                        cachedUsers = FindSkeletonUsers(provider, requestAsset, searchPath);
+                        skeletonUsersCache[cacheKey] = cachedUsers;
+                    }
                     Console.WriteLine(JsonSerializer.Serialize(new
                     {
                         ok = true,
                         action,
                         skeletonAssetPath = requestAsset,
-                        users = FindSkeletonUsers(provider, requestAsset, searchPath)
+                        users = cachedUsers
                     }));
                 }
                 else if (string.Equals(action, "skeleton_bone_usage", StringComparison.OrdinalIgnoreCase))
@@ -5843,11 +6254,22 @@ try
                     var searchPath = requestRoot.TryGetProperty("searchPath", out var searchPathElement)
                         ? searchPathElement.GetString() ?? string.Empty
                         : string.Empty;
+                    var cacheKey = (requestAsset.ToLowerInvariant(), searchPath.ToLowerInvariant());
+                    if (!skeletonBoneUsageCache.TryGetValue(cacheKey, out var cachedUsage))
+                    {
+                        if (!skeletonUsersCache.TryGetValue(cacheKey, out var cachedUsers))
+                        {
+                            cachedUsers = FindSkeletonUsers(provider, requestAsset, searchPath);
+                            skeletonUsersCache[cacheKey] = cachedUsers;
+                        }
+                        cachedUsage = ExportSkeletonBoneUsage(provider, requestAsset, searchPath, cachedUsers);
+                        skeletonBoneUsageCache[cacheKey] = cachedUsage;
+                    }
                     Console.WriteLine(JsonSerializer.Serialize(new
                     {
                         ok = true,
                         action,
-                        skeletonBoneUsage = ExportSkeletonBoneUsage(provider, requestAsset, searchPath)
+                        skeletonBoneUsage = cachedUsage
                     }));
                 }
                 else if (string.Equals(action, "mapping_type", StringComparison.OrdinalIgnoreCase))
@@ -6015,6 +6437,9 @@ catch (Exception ex)
 /// </summary>
 sealed class RebirthSkeletalMeshUsageReader : UObject
 {
+    private readonly bool _includeRenderPayload;
+    public RebirthSkeletalMeshUsageReader(bool includeRenderPayload = true) => _includeRenderPayload = includeRenderPayload;
+
     public FReferenceSkeleton ReferenceSkeleton { get; private set; } = null!;
     public List<FStaticLODModel> Lods { get; } = [];
     public List<Dictionary<string, object?>> CookedLodPayloads { get; } = [];
@@ -6093,6 +6518,8 @@ sealed class RebirthSkeletalMeshUsageReader : UObject
             return section;
         });
         lod.ActiveBoneIndices = archive.ReadArray<short>();
+        if (!_includeRenderPayload)
+            return lod;
         _ = archive.Read<uint>(); // BuffersSize
         if (isInlined)
         {

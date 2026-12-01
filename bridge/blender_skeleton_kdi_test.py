@@ -54,12 +54,7 @@ print("TEST_LIMB_LENGTHS " + " ".join(
         "L_UpperArm_a", "R_UpperArm_a", "L_UpperLeg_a", "R_UpperLeg_a",
         "L_Forearm_a", "L_Foreleg_a", "C_Hip_a", "L_Shoulder_a")))
 
-# Core limb bones must be left/right symmetric. R_UpperLeg_a in particular carries
-# an extra off-axis prop-holder child (R_Holder_Spo, 0.18m at 41 degrees) that a
-# nearest-child rule latches onto, producing a visibly stumpy right thigh.
-# NOTE: only these core bones are checked. Cloud's skeleton is genuinely asymmetric
-# elsewhere -- hair/mantle "_Phy" chains and his single left pauldron have different
-# raw child offsets per side -- so a whole-skeleton symmetry assertion is invalid.
+# Assert core limb left/right symmetry (excluding asymmetric _Phy/pauldron chains and off-axis R_Holder_Spo).
 CORE_PAIRS = ("UpperArm_a", "Forearm_a", "Hand_a", "UpperLeg_a", "Foreleg_a", "Foot_a")
 asym = []
 for stem in CORE_PAIRS:

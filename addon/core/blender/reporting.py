@@ -47,23 +47,14 @@ class SQEX_LoggedOperator(bpy.types.Operator):
     an importer remember its dialog settings across Blender sessions.
     """
 
-    # Property names an importer subclass wants remembered as "last used" --
-    # deliberately excludes transient per-asset state like a typed search
-    # path, search results, or a file browser's filepath. Persisted as JSON
-    # on the add-on preferences, keyed by bl_idname, so unrelated operators
-    # never collide.
+    # Persisted on preferences keyed by bl_idname; excludes transient per-asset inputs.
     _persisted_props: tuple[str, ...] = ()
 
     def _load_last_import_settings(self, context) -> None:
-        """Apply this operator's remembered settings, and mark this run as
-        interactive so `_save_last_import_settings` is allowed to update them.
+        """Restore persisted settings and mark this run interactive.
 
-        Call once from `invoke()`, never from `execute()` alone -- an operator
-        invoked headlessly by another operator's `execute()` (e.g. the
-        SkeletalMesh importer driving the Skeleton importer with its own
-        caller-supplied/context-derived arguments) must not feed those
-        arguments back into what the user chose the last time they used the
-        dialog directly.
+        Call only from `invoke()`; headless `execute()` calls must not overwrite
+        the user's dialog defaults.
         """
         self._interactive_invoke = True
         prefs = _last_settings_preferences(context)
@@ -84,8 +75,6 @@ class SQEX_LoggedOperator(bpy.types.Operator):
             try:
                 setattr(self, prop_name, stored[prop_name])
             except (AttributeError, TypeError, ValueError):
-                # Removed enum items and old property types must not prevent
-                # the remaining options from being restored.
                 continue
 
     def _save_last_import_settings(self, context) -> None:
@@ -116,17 +105,11 @@ class SQEX_LoggedOperator(bpy.types.Operator):
         """Retain dialog choices when an importer or file selector is closed."""
         self._save_last_import_settings(context)
 
-    # Blender invokes its RNA ``Operator.report`` implementation directly,
-    # bypassing a Python override on this base class.  Operator code must use
-    # the module-level ``report()`` helper below so the same message reaches
-    # both Blender's Info log and the system console.
-
 
 def report(operator: bpy.types.Operator, levels, message: str) -> None:
-    """Emit a Blender report and mirror it to the system console.
+    """Emit a Blender report and mirror it to stdout.
 
-    ``Operator.report`` is implemented by Blender's RNA layer and bypasses a
-    Python subclass override, so every operator calls this helper explicitly.
+    RNA `Operator.report` bypasses Python overrides, so operators call this directly.
     """
     level_text = "/".join(sorted(str(level) for level in levels))
     print(f"[Talisman {level_text}] {message}")

@@ -36,11 +36,7 @@ _SUPPORTED_SKELETAL_OPTIONS = {
 }
 
 
-# Square Enix's UE4 KineDriver assets for Kingdom Hearts refer to skeleton
-# objects numerically (``TargetObject``, ``BaseSpace`` and ``SourceArray``)
-# instead of by bone name. Keep the reference-skeleton slot on the actual
-# Blender Bone so a later KDI import can resolve those fields without relying
-# on names or on Blender's bone ordering.
+# Stored on Bones because KH KDI references skeleton objects numerically (TargetObject/BaseSpace/SourceArray).
 KDI_OBJECT_INDEX_PROPERTY = "sqex_kdi_object_index"
 _KDI_ASSET_PATTERN = re.compile(r"_kdi(?:_[a-z0-9_]+)?\.uasset$", re.IGNORECASE)
 
@@ -77,14 +73,7 @@ def _post_skeleton(context, operator, definition, session, skeletal_mesh, virtua
                    armature_obj, skeleton_path, source_skeleton, batch):
     reference_bones = list(source_skeleton.get("bones") or [])
     kdi_count = 0
-    # Animation clips are selected against this exact
-    # Skeleton source. Retain the mesh path too: KH clips
-    # omit Skeleton on many AnimSequence exports, so their
-    # character-family folder is the reliable narrow index.
-    # Some KH SkeletalMesh packages carry the complete
-    # reference skeleton inline instead of referencing a
-    # standalone USkeleton asset. Use the mesh package as
-    # the stable source identity in that case.
+    # Persist skeleton path (fallback to inline-skeleton mesh path) and mesh path for animation lookup.
     armature_obj[shared_packages.SKELETON_ASSET_PATH_PROPERTY] = (
         skeleton_path or virtual_path
     )
@@ -101,10 +90,7 @@ def _post_skeleton(context, operator, definition, session, skeletal_mesh, virtua
         kdi_paths = _skeletal_mesh_kdi_paths(
             skeletal_mesh, virtual_path
         )
-        # A mesh can nominate more than one KDI pass. Match
-        # Rebirth's ordinary skeletal import and apply the
-        # first pre-physics driver asset; additional KDI
-        # passes remain available through the explicit menu.
+        # Apply first KDI pass (additional passes use the explicit KDI importer).
         kdi_path = kdi_paths[0] if kdi_paths else ""
         if kdi_path:
             try:
@@ -118,9 +104,6 @@ def _post_skeleton(context, operator, definition, session, skeletal_mesh, virtua
                     )
                     kdi_count += 1
             except Exception as exc:
-                # A mesh import is still useful without its
-                # procedural layer, and the explicit KDI
-                # importer gives users a focused retry path.
                 print(
                     f"{definition.game_name}: associated KineDriver "
                     f"'{kdi_path}' could not be imported: {exc}"

@@ -51,11 +51,7 @@ def _game_asset_path_to_virtual_uasset(
     content_root = profile.mounted_content_root
     if package_path.casefold().startswith("/game/"):
         return content_root + "/" + package_path[6:] + ".uasset"
-    # Conventional package exports may expose an FPackageIndex as an already
-    # mounted virtual path (for example ``End/Content/.../Wall.1``) instead of
-    # the ``/Game/...`` object path used by Rebirth IoStore packages.  Both
-    # describe the same asset; retain the title's own content root and discard
-    # only the UE object suffix before addressing the package gargoyle.
+    # Conventional exports may already use a mounted content-root path instead of /Game/...
     if package_path.casefold().startswith(content_root.casefold() + "/"):
         return package_path + ".uasset"
     if package_path.casefold().startswith("/engine/"):
