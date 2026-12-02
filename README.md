@@ -1,4 +1,7 @@
 # Talisman: A Blender addon for interfacing with Unreal Engine formats.
+
+## SELF-UPDATE INSTALL: add `https://freeminecraft.zip/blender-extensions/index.json` as a remote extension repository
+
 Y'all be kind, I haven't finished writing documentation for this addon yet, and it's far from battle-tested.
 <img width="2560" height="1392" alt="image" src="https://github.com/user-attachments/assets/74c2ed0f-45e0-410b-be01-e497498c9a2b" />
 
@@ -49,4 +52,6 @@ audit or modify the bridge, see [`bridge/README.md`](bridge/README.md).
 
 Original code in this repository is dedicated to the public domain under
 [The Unlicense](LICENSE). Bundled third-party components (CUE4Parse and its
-own dependencies) keep their own licenses — see [NOTICE.md](NOTICE.md). OpenAI Codex was used to aid development because I have very little interest in programming, solely working with code out of spite for the tools I want to use not already existing.
+own dependencies) keep their own licenses — see [NOTICE.md](NOTICE.md).
+
+Slopcode meter: low. AI coding models were used in development, as I only develop out of spite. However essentially every area of the codebase has been micromanaged by a human aside from certain experimental features such as the Niagara parsing.
